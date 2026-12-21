@@ -52,3 +52,28 @@ export const SweepPlot = createSweepPlot({
 The [host types](src/react/host.ts) describe the tooltip portal and size measurement. The host supplies selection state, field pickers, menus, record links, legend controls, linked axes and any application-specific data conversions. The SVG classes and export attributes are preserved for host styling and export. A line series with `gaps: true` breaks at missing values. Histogram bins retain source row indices.
 
 The default ink uses light figure colours. The theme registry maps colour pairs for dark displays and light exports. Its active theme is shared within a module instance. Applications rendering multiple simultaneous themes should use explicit colours or scoped styles.
+
+## Portable report charts
+
+`@ahzs645/graph-kit/report` is a standalone TypeScript module for saved figures. It works in a worker, browser or Node process. It has no React or DOM imports.
+
+```ts
+import { readChart, renderChartSvg } from '@ahzs645/graph-kit/report'
+
+const chart = readChart({
+  kind: 'xy', version: 1,
+  options: {
+    view: 'line', width: 900, height: 480, legend: 'bottom',
+    xLabel: 'Time (s)', yLabel: 'Response', grid: true,
+  },
+  series: [
+    { name: 'Run A', points: [[0, 1], [1, 4], [2, 2]] },
+    { name: 'Run B', points: [[0, 2], [1, 3], [2, 1]], dash: '6 3' },
+  ],
+})
+const svg = renderChartSvg(chart)
+```
+
+Keep the JSON spec for editing. The renderer validates the version, numeric pairs, styles and bounds on every render. It draws lines in input order, scatter points or grouped bars at numeric X positions. Bars require distinct X values within a series. The view is `line`, `scatter` or `bar`. The legend is `bottom`, `right` or `none`. Optional settings include `xMin`, `xMax`, `yMin`, `yMax`, `title`, `axisColor`, `axisTitleSize` and `tickLabelSize`. Series accept a hex colour in `color`, a dash pattern and `hidden`. At least one series must be visible. Limits are 32 series and 50,000 points per chart.
+
+For a specialized axis, project the points in the host and pass them to `renderSeriesLine(points, box, color, dash)`. This clips line segments at the plot edges without document-wide SVG identifiers. The module exports the shared colours and dash patterns as `reportColors` and `reportDashes`.
