@@ -77,3 +77,46 @@ const svg = renderChartSvg(chart)
 Keep the JSON spec for editing. The renderer validates the version, numeric pairs, styles and bounds on every render. It draws lines in input order, scatter points or grouped bars at numeric X positions. Bars require distinct X values within a series. The view is `line`, `scatter` or `bar`. The legend is `bottom`, `right` or `none`. Optional settings include `xMin`, `xMax`, `yMin`, `yMax`, `title`, `axisColor`, `axisTitleSize` and `tickLabelSize`. Series accept a hex colour in `color`, a dash pattern and `hidden`. At least one series must be visible. Limits are 32 series and 50,000 points per chart.
 
 For a specialized axis, project the points in the host and pass them to `renderSeriesLine(points, box, color, dash)`. This clips line segments at the plot edges without document-wide SVG identifiers. The module exports the shared colours and dash patterns as `reportColors` and `reportDashes`.
+
+### Distributions
+
+Use increasing positive boundaries and one nonnegative value per interval. The horizontal axis is logarithmic. The `bins` view plots each value at the geometric centre of its interval. The `cumulative` view starts at zero and places each running total at the upper boundary. Both views use the same automatic horizontal range. Set `xMin` and `xMax` to the outside boundaries to show the entire range.
+
+```ts
+import { readDistribution, renderChartSvg } from '@ahzs645/graph-kit/report'
+
+const plot = readDistribution({
+  kind: 'distribution', version: 1,
+  options: {
+    width: 900, height: 480, legend: 'right', view: 'cumulative',
+    percent: true, xMin: 1, xMax: 1000, xLabel: 'Size', yLabel: 'Cumulative share (%)',
+  },
+  series: [{ name: 'Run A', edges: [1, 10, 100, 1000], values: [25, 60, 15] }],
+})
+const svg = renderChartSvg(plot)
+```
+
+Use `percent: true` for input already in percentages. It sets a 100% cumulative scale for totals up to 100.5 to allow for rounding. The renderer never rescales the input to make it sum to 100. Use `yMax` to override the scale.
+
+### Editing and exporting
+
+- `pasteXYSeries(chart, text, index, name)` replaces one series or appends at the series count. Paste two numeric columns without headings, separated by tabs, commas or semicolons.
+- `parseBinValues(text, expectedCount)` accepts a row or column of values, or contiguous low, high, value rows. A single heading is optional. It returns values and any explicit boundaries. Both paste functions reject invalid measurements before changing a chart.
+- `moveSeries(series, from, to)` keeps the original colours and dash patterns when positions change. `chartCsv(chart)` exports source values for all series, including hidden ones. Distributions with different boundaries use one row per series and bin.
+- `chartDataUrl(chart)` returns an SVG image URL. The optional browser module exports `chartPngDataUrl(chart, pixelWidth?)` for a saved preview and `rasterizeSvg(svg, pixelWidth?)` for PNG bytes. Pass only SVG from a trusted renderer.
+
+### Document Kit
+
+Register the renderer once in the browser. A recipe figure can use `image: { chart: '{{ plot }}', pixelWidth: 1800 }` with either kind of plot.
+
+```ts
+import { renderChartSvg } from '@ahzs645/graph-kit/report'
+import { rasterizeSvg } from '@ahzs645/graph-kit/report-browser'
+import { createDiagramRegistry, graphKitAdapter } from 'document-kit/diagrams'
+import { renderRecipeWithCharts } from 'document-kit/recipe'
+
+const diagrams = createDiagramRegistry([graphKitAdapter(renderChartSvg)], rasterizeSvg)
+const { document } = await renderRecipeWithCharts(compiledRecipe, { plot }, diagrams)
+```
+
+Document Kit retains the SVG alongside its PNG fallback. A worker without a canvas can use a previously rendered image in the recipe's `cachedImage` field. Refresh that image when editing the spec. The [Document Kit diagrams guide](https://github.com/ahzs645/document-kit/blob/main/docs/diagrams.md) covers the recipe syntax.

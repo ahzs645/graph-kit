@@ -1,0 +1,133 @@
+/** Portable report charts. No DOM, React, font metrics or global renderer state. */
+export type Point = [number, number]
+export type PlotBox = { left: number; right: number; top: number; bottom: number }
+export interface SeriesStyle {
+  name: string
+  color?: string
+  dash?: string
+  hidden?: boolean
+}
+export interface FrameOptions {
+  width: number
+  height: number
+  legend: 'bottom' | 'right' | 'none'
+  title?: string
+  xLabel?: string
+  yLabel?: string
+  xMin?: number
+  xMax?: number
+  yMax?: number
+  grid?: boolean
+  axisColor?: string
+  axisTitleSize?: number
+  tickLabelSize?: number
+}
+
+export const reportColors = ['#2a78d6', '#eb6834', '#1baf7a', '#eda100', '#e87ba4', '#008300', '#4a3aa7', '#e34948'] as const
+export const reportDashes = ['', '6 3', '2 3', '10 3 2 3', '6 3 2 3', '1 3'] as const
+export const reportLimits = { series: 32, points: 50000, text: 200 } as const
+const hex = /^#[a-f0-9]{6}$/i
+const pattern = /^[0-9. ]{0,40}$/
+export const number = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v) && Math.abs(v) <= 1e100
+export function check(ok: unknown, message: string): asserts ok {
+  if (!ok) throw new Error('GraphKit: ' + message)
+}
+export function record(value: unknown): Record<string, unknown> {
+  check(value && typeof value === 'object' && !Array.isArray(value), 'expected an object')
+  return value as Record<string, unknown>
+}
+export function label(value: unknown): string {
+  check(typeof value === 'string' && value.length <= reportLimits.text && !/[\u0000-\u0008\u000b\u000c\u000e-\u001f\ud800-\udfff\ufffe\uffff]/u.test(value), 'invalid label or source')
+  return value
+}
+function size(value: unknown, min: number, max: number) {
+  check(number(value) && Number.isInteger(value) && value >= min && value <= max, 'invalid size')
+  return value
+}
+function color(value: unknown) {
+  check(typeof value === 'string' && hex.test(value), 'expected #rrggbb')
+  return value
+}
+
+export function frameOptions(raw: Record<string, unknown>): FrameOptions {
+  const legend = raw.legend
+  check(legend === 'right' || legend === 'bottom' || legend === 'none', 'unknown legend position')
+  const options: FrameOptions = { legend, width: size(raw.width, 320, 2400), height: size(raw.height, 200, 1800) }
+  for (const key of ['title', 'xLabel', 'yLabel'] as const) {
+    if (raw[key] !== undefined) options[key] = label(raw[key])
+  }
+  for (const key of ['xMin', 'xMax', 'yMax'] as const) {
+    if (raw[key] === undefined) continue
+    check(number(raw[key]), 'invalid ' + key)
+    options[key] = raw[key]
+  }
+  for (const key of ['axisTitleSize', 'tickLabelSize'] as const) {
+    if (raw[key] !== undefined) options[key] = size(raw[key], 9, 28)
+  }
+  if (raw.axisColor !== undefined) options.axisColor = color(raw.axisColor)
+  if (raw.grid !== undefined) {
+    check(typeof raw.grid === 'boolean', 'invalid grid')
+    options.grid = raw.grid
+  }
+  return options
+}
+
+export function readStyle(s: Record<string, unknown>): SeriesStyle {
+  const result: SeriesStyle = { name: label(s.name) }
+  if (s.color !== undefined) result.color = color(s.color)
+  if (s.hidden !== undefined) {
+    check(typeof s.hidden === 'boolean', 'invalid visibility')
+    result.hidden = s.hidden
+  }
+  if (s.dash !== undefined) {
+    check(typeof s.dash === 'string' && pattern.test(s.dash), 'invalid dash pattern')
+    result.dash = s.dash
+  }
+  return result
+}
+
+export function seriesStyle(item: Partial<SeriesStyle>, index: number) {
+  return {
+    color: item.color && hex.test(item.color) ? item.color : reportColors[index % reportColors.length],
+    dash: typeof item.dash === 'string' && pattern.test(item.dash) ? item.dash.trim() : reportDashes[index % reportDashes.length],
+  }
+}
+
+/** Move a series without assigning a new palette slot to any displaced series. */
+export function moveSeries<T extends SeriesStyle>(series: T[], from: number, to: number): T[] {
+  check([from, to].every(i => Number.isInteger(i) && i >= 0 && i < series.length), 'invalid series position')
+  const copy = series.map((s, i) => i < Math.min(from, to) || i > Math.max(from, to) ? s : { ...s, ...seriesStyle(s, i) })
+  copy.splice(to, 0, ...copy.splice(from, 1))
+  return copy
+}
+
+export const px = (n: number) => String(Math.round(n * 10) / 10)
+export const escape = (s: string) => s.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;').replaceAll('"', '&quot;')
+
+/** A line in pixel coordinates for a custom frame. Intersect each segment with the
+ * two axis intervals so the exported image needs no SVG ids or clip references. */
+export function renderSeriesLine(points: Point[], box: PlotBox, stroke: string, dash = ''): string {
+  color(stroke)
+  check(pattern.test(dash), 'invalid dash pattern')
+  const commands: string[] = []
+  let connected = false
+  for (let i = 1; i < points.length; i++) {
+    const [x, y] = points[i - 1]
+    const dx = points[i][0] - x, dy = points[i][1] - y
+    let start = 0, end = 1
+    for (const [origin, delta, low, high] of [[x, dx, box.left, box.right], [y, dy, box.top, box.bottom]]) {
+      if (delta === 0) {
+        if (origin < low - 1e-9 || origin > high + 1e-9) end = -1
+      } else {
+        const a = (low - origin) / delta, b = (high - origin) / delta
+        start = Math.max(start, Math.min(a, b))
+        end = Math.min(end, Math.max(a, b))
+      }
+    }
+    if (end < start) { connected = false; continue }
+    if (!connected || start > 0) commands.push(`M${px(x + start * dx)} ${px(y + start * dy)}`)
+    commands.push(`L${px(x + end * dx)} ${px(y + end * dy)}`)
+    connected = end === 1
+  }
+  return commands.length ? `<path d="${commands.join(' ')}" fill="none" stroke="${stroke}" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"${dash ? ` stroke-dasharray="${dash}"` : ''}/>` : ''
+}
