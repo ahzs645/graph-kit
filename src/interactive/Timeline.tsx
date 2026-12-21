@@ -4,7 +4,7 @@ import { LiveBar, LiveLine } from '../react/LiveMarks.js'
 import { Axes, numberLabel, Readout } from './axes.js'
 import { Navigator } from './Navigator.js'
 import { plotBounds, selectedRange, type NumericRange } from './geometry.js'
-import { timelineLayout, valid, type TimelineOptions } from './timeline.js'
+import { timelineLayout, valid, type TimelineOptions } from './timelineLayout.js'
 import type { ChartAxis, ChartBand, SeriesStyle, AxisStyle, TimelineRow } from './types.js'
 
 export interface TimelineProps extends TimelineOptions {

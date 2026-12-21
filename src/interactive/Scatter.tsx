@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { drawPoints as defaultDraw } from '../react/LiveMarks.js'
 import { plotBounds, type XYDomain, type PlotInsets } from './geometry.js'
 import { Readout } from './axes.js'
-import { scatterIndex, type ScatterPoint, type ScatterSeries } from './scatter.js'
+import { scatterIndex, type ScatterPoint, type ScatterSeries } from './scatterIndex.js'
 
 export interface ScatterProps<P extends ScatterPoint> {
   series: readonly ScatterSeries<P>[]

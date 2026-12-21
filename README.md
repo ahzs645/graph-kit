@@ -211,8 +211,8 @@ Run `npm test` for model checks and deterministic SVG output comparisons. Examin
 ### Live charts in a host application
 
 Import `liveMarks` from `@ahzs645/graph-kit/react/LiveMarks` to draw projected
-data without taking ownership of the host's selections. For Recharts 3.8
-use `<Line shape={liveMarks.line} />` and `<Bar shape={liveMarks.bar} />`.
+data while the host keeps control of selection. Use the shared interactive
+plots below for new timelines, bands and scatter plots.
 The host supplies scales, tooltip content, gestures, grid and annotation
 layers. The shapes keep clipping, per-series opacity, signed dimensions and
 missing-value breaks. Use `drawPoints(ctx, projectedPoints, radius)` for

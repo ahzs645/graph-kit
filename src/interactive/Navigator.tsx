@@ -2,7 +2,7 @@ import { memo, useRef, useState, type PointerEvent } from 'react'
 import { scaleLinear } from 'd3'
 import { LiveLine, LiveBar } from '../react/LiveMarks.js'
 import { columnSpans, nearestIndex, numericExtent, selectedRange, type NumericRange } from './geometry.js'
-import { valid } from './timeline.js'
+import { valid } from './timelineLayout.js'
 import type { TimelineRow, SeriesStyle } from './types.js'
 import { numberLabel } from './axes.js'
 

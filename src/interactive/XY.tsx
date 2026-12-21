@@ -5,7 +5,7 @@ import { Axes, numberLabel, Readout } from './axes.js'
 import { nearestLinePoint } from './lineHover.js'
 import { plotBounds, projectDomain, type XYDomain, type XYSelection, type PlotInsets } from './geometry.js'
 import type { ChartAxis, AxisStyle, LineBandPoint, LineBandSeries } from './types.js'
-import { valid } from './timeline.js'
+import { valid } from './timelineLayout.js'
 
 export type XYFrameProps = {
   width: number
