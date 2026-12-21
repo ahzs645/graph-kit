@@ -22,8 +22,8 @@ export interface Tooltip {
 export interface PlotHost {
   XAxis: typeof XAxis
   YAxis: typeof YAxis
-  useDimensions(ref: RefObject<HTMLDivElement>): { width: number }
-  useTooltip(ref: RefObject<Element>): Tooltip
+  useDimensions(ref: RefObject<HTMLDivElement | null>): { width: number }
+  useTooltip(ref: RefObject<Element | null>): Tooltip
   useGroupDomain(axis: 'x' | 'y', own: Extent | null): { domain: Extent; final: boolean } | null
   useTheme(): unknown
   useFitHeight(): number | null

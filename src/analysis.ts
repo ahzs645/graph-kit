@@ -14,12 +14,21 @@ export type Trace = {
   marksOnly?: boolean
   points: readonly Observation[]
 }
-export type Panel = { label: string; unit: string; series: readonly Trace[]; domain?: Extent }
+export type Guide = { value: number; label: string; color?: string; dashed?: boolean; extendScale?: boolean }
+export type Panel = {
+  label: string
+  unit: string
+  series: readonly Trace[]
+  domain?: Extent
+  references?: readonly Guide[]
+}
 type Metadata = { version: 1; source?: string; options: { title: string; description?: string } }
 export type Panels = Metadata & {
   kind: 'panels'
   xLabel: string
   panels: readonly Panel[]
+  grid?: boolean
+  legend?: boolean
   ticks?: readonly AxisLabel[]
   domain?: Extent
   marker?: number
@@ -133,9 +142,31 @@ export function readAnalysis(input: unknown): AnalysisFigure {
           ...(s.dashed ? { dashed: true } : {}),
         }
       })
-      return { label: label(p.label), unit: label(p.unit), series, ...optionalDomain(p) }
+      const panel: Panel = { label: label(p.label), unit: label(p.unit), series, ...optionalDomain(p) }
+      if (p.references !== undefined) {
+        panel.references = many(p.references, 16, 0).map((item) => {
+          const r = record(item)
+          check(r.dashed === undefined || typeof r.dashed === 'boolean', 'invalid guide style')
+          check(r.extendScale === undefined || typeof r.extendScale === 'boolean', 'invalid guide extent')
+          return {
+            value: finite(r.value),
+            label: label(r.label),
+            color: colour(r.color ?? '#b45309', 0),
+            dashed: r.dashed !== false,
+            extendScale: r.extendScale === true,
+          }
+        })
+      }
+      return panel
     })
     const out: Panels = { ...meta, kind, xLabel: label(data.xLabel), panels, ...optionalDomain(data) }
+    for (const key of ['legend', 'grid'] as const) {
+      const option = data[key]
+      if (option !== undefined) {
+        check(typeof option === 'boolean', 'invalid panel display option')
+        out[key] = option
+      }
+    }
     if (data.ticks !== undefined) {
       const ticks = many(data.ticks, 32).map(position)
       check(

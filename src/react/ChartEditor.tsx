@@ -5,6 +5,7 @@ import {
   analysisRows,
   readFigure,
   type Figure,
+  type Panel,
   chartCsv,
   moveSeries,
   renderChartSvg,
@@ -679,47 +680,127 @@ function AnalysisFields({ figure: f, change }: { figure: Exclude<Figure, XYChart
       {f.kind === 'panels' && (
         <>
           {input('Horizontal axis', f.xLabel, (xLabel) => change({ ...f, xLabel }))}
-          {f.panels.map((p, i) => (
-            <details key={i}>
-              <summary>
-                Panel {i + 1} · {p.label}
-              </summary>
-              {input('Panel label', p.label, (label) =>
-                change({ ...f, panels: f.panels.map((v, j) => (i === j ? { ...v, label } : v)) }),
-              )}
-              {input('Panel units', p.unit, (unit) =>
-                change({ ...f, panels: f.panels.map((v, j) => (i === j ? { ...v, unit } : v)) }),
-              )}
-              {p.series.map((s, k) => (
-                <div className="gk-row" key={k}>
-                  {input('Series name', s.name, (name) =>
-                    change({
-                      ...f,
-                      panels: f.panels.map((v, j) =>
-                        i === j ? { ...v, series: v.series.map((z, l) => (k === l ? { ...z, name } : z)) } : v,
-                      ),
-                    }),
-                  )}
-                  <label>
-                    Line colour
-                    <input
-                      type="color"
-                      value={s.color}
-                      onChange={(e) => {
-                        const color = e.currentTarget.value
-                        change({
-                          ...f,
-                          panels: f.panels.map((v, j) =>
-                            i === j ? { ...v, series: v.series.map((z, l) => (k === l ? { ...z, color } : z)) } : v,
-                          ),
-                        })
-                      }}
-                    />
-                  </label>
-                </div>
-              ))}
-            </details>
-          ))}
+          <div className="gk-row">
+            {(['grid', 'legend'] as const).map((key) => (
+              <label key={key}>
+                <span>
+                  <input
+                    type="checkbox"
+                    checked={f[key] !== false}
+                    onChange={(e) => change({ ...f, [key]: e.currentTarget.checked })}
+                  />
+                  {key === 'grid' ? ' Grid' : ' Series legend'}
+                </span>
+              </label>
+            ))}
+          </div>
+          {f.panels.map((p, i) => {
+            const patch = (value: Partial<Panel>) =>
+              change({ ...f, panels: f.panels.map((v, j) => (i === j ? { ...v, ...value } : v)) })
+            const guides = p.references ?? []
+            return (
+              <details key={i}>
+                <summary>
+                  Panel {i + 1} · {p.label}
+                </summary>
+                {input('Panel label', p.label, (label) => patch({ label }))}
+                {input('Panel units', p.unit, (unit) => patch({ unit }))}
+                {p.series.map((s, k) => {
+                  const update = (value: Partial<Panel['series'][number]>) =>
+                    patch({ series: p.series.map((z, l) => (k === l ? { ...z, ...value } : z)) })
+                  return (
+                    <div className="gk-row" key={k}>
+                      {input('Series name', s.name, (name) => update({ name }))}
+                      <label>
+                        Line colour
+                        <input
+                          type="color"
+                          value={s.color}
+                          onChange={(e) => update({ color: e.currentTarget.value })}
+                        />
+                      </label>
+                      <label>
+                        Marks
+                        <select
+                          value={s.marksOnly ? 'points' : s.dashed ? 'dashed' : 'line'}
+                          onChange={(e) =>
+                            update({
+                              marksOnly: e.currentTarget.value === 'points',
+                              dashed: e.currentTarget.value === 'dashed',
+                            })
+                          }
+                        >
+                          <option value="line">Line</option>
+                          <option value="dashed">Dashed line</option>
+                          <option value="points">Points</option>
+                        </select>
+                      </label>
+                      {s.band && input('Range label', s.band, (band) => update({ band }))}
+                    </div>
+                  )
+                })}
+                {guides.map((g, k) => {
+                  const update = (value: Partial<typeof g>) =>
+                    patch({ references: guides.map((v, j) => (j === k ? { ...v, ...value } : v)) })
+                  return (
+                    <div className="gk-row" key={k}>
+                      {input('Reference label', g.label, (label) => update({ label }))}
+                      <label>
+                        Reference value
+                        <input
+                          type="number"
+                          step="any"
+                          value={Number.isFinite(g.value) ? g.value : ''}
+                          onChange={(e) => update({ value: e.currentTarget.valueAsNumber })}
+                        />
+                      </label>
+                      <label>
+                        Reference colour
+                        <input
+                          type="color"
+                          value={g.color ?? '#b45309'}
+                          onChange={(e) => update({ color: e.currentTarget.value })}
+                        />
+                      </label>
+                      <label>
+                        <span>
+                          <input
+                            type="checkbox"
+                            checked={!!g.extendScale}
+                            onChange={(e) => update({ extendScale: e.currentTarget.checked })}
+                          />{' '}
+                          Extend auto scale
+                        </span>
+                      </label>
+                      <label>
+                        <span>
+                          <input
+                            type="checkbox"
+                            checked={g.dashed !== false}
+                            onChange={(e) => update({ dashed: e.currentTarget.checked })}
+                          />{' '}
+                          Dashed
+                        </span>
+                      </label>
+                      <Button action={() => patch({ references: guides.filter((_, j) => j !== k) })}>
+                        Remove reference
+                      </Button>
+                    </div>
+                  )
+                })}
+                <Button
+                  disabled={guides.length >= 16}
+                  action={() =>
+                    patch({
+                      references: [...guides, { label: 'Reference', value: p.domain?.[0] ?? 0, extendScale: true }],
+                    })
+                  }
+                >
+                  Add reference line
+                </Button>
+              </details>
+            )
+          })}
         </>
       )}
       {f.kind === 'radar' &&
