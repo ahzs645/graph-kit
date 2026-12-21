@@ -30,6 +30,8 @@ export type Panels = Metadata & {
   xLabel: string
   panels: readonly Panel[]
   grid?: boolean
+  verticalGrid?: boolean
+  zeroBaseline?: boolean
   legend?: boolean
   ticks?: readonly AxisLabel[]
   domain?: Extent
@@ -168,7 +170,7 @@ export function readAnalysis(input: unknown): AnalysisFigure {
       return panel
     })
     const out: Panels = { ...meta, kind, xLabel: label(data.xLabel), panels, ...optionalDomain(data) }
-    for (const key of ['legend', 'grid'] as const) {
+    for (const key of ['legend', 'grid', 'verticalGrid', 'zeroBaseline'] as const) {
       const option = data[key]
       if (option !== undefined) {
         check(typeof option === 'boolean', 'invalid panel display option')

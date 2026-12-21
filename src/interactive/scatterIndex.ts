@@ -34,5 +34,12 @@ export function scatterIndex<P extends ScatterPoint>(
     index.addAll(points)
     return { color: item.color, points }
   })
-  return { groups, find: (x: number, y: number, radius: number) => index.find(x, y, radius) }
+  // Allocate the traversal list only for keyboard users. Pointer queries stay indexed.
+  let order: Hit<P>[] | undefined
+  function step(current: Hit<P> | null, direction: 1 | -1) {
+    order ??= groups.flatMap((g) => g.points)
+    const i = current ? order.indexOf(current) : direction > 0 ? -1 : order.length
+    return order[Math.min(order.length - 1, Math.max(0, i + direction))]
+  }
+  return { groups, step, find: (x: number, y: number, radius: number) => index.find(x, y, radius) }
 }

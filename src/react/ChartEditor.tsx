@@ -681,15 +681,22 @@ function AnalysisFields({ figure: f, change }: { figure: Exclude<Figure, XYChart
         <>
           {input('Horizontal axis', f.xLabel, (xLabel) => change({ ...f, xLabel }))}
           <div className="gk-row">
-            {(['grid', 'legend'] as const).map((key) => (
+            {(['grid', 'verticalGrid', 'zeroBaseline', 'legend'] as const).map((key) => (
               <label key={key}>
                 <span>
                   <input
                     type="checkbox"
-                    checked={f[key] !== false}
+                    checked={f[key] ?? (key === 'grid' || key === 'legend')}
                     onChange={(e) => change({ ...f, [key]: e.currentTarget.checked })}
                   />
-                  {key === 'grid' ? ' Grid' : ' Series legend'}
+                  {
+                    {
+                      grid: ' Grid',
+                      verticalGrid: ' Vertical grid',
+                      zeroBaseline: ' Include zero on automatic axes',
+                      legend: ' Series legend',
+                    }[key]
+                  }
                 </span>
               </label>
             ))}

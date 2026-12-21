@@ -1,3 +1,4 @@
+import { usePointerAnchor, localPointer } from './Readout.js'
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { drawPoints as defaultDraw } from '../react/LiveMarks.js'
 import { plotBounds, type XYDomain, type PlotInsets } from './geometry.js'
@@ -30,6 +31,7 @@ export function ScatterLayer<P extends ScatterPoint>({
   renderTooltip,
   drawPoints = defaultDraw,
 }: ScatterProps<P>) {
+  const { ref, track } = usePointerAnchor()
   const canvas = useRef<HTMLCanvasElement>(null)
   const box = plotBounds(width, height, 16, insets)
   const [x0, x1, y0, y1] = domain
@@ -68,16 +70,43 @@ export function ScatterLayer<P extends ScatterPoint>({
   return (
     <div
       style={{ position: 'absolute', inset: 0 }}
-      onPointerLeave={() => setHit(null)}
-      onPointerDown={() => setHit(null)}
+      role="group"
+      tabIndex={0}
+      aria-label="Scatter observations"
+      aria-description="Arrow keys inspect visible points. Escape dismisses."
+      onBlur={() => setHit(null)}
+      onKeyDown={(e) => {
+        if (e.key === 'Escape') {
+          if (active) e.stopPropagation()
+          setHit(null)
+          return
+        }
+        if (!['ArrowRight', 'ArrowLeft'].includes(e.key) || dragging) return
+        e.preventDefault()
+        e.stopPropagation()
+        track()
+        const hit = index.step(active, e.key === 'ArrowRight' ? 1 : -1)
+        setHit(hit ? { source: index, item: hit } : null)
+      }}
+      onPointerLeave={(e) => {
+        if (e.pointerType !== 'touch') setHit(null)
+      }}
+      onPointerCancel={() => setHit(null)}
+      onPointerDown={(e) => {
+        if (e.pointerType !== 'touch') {
+          setHit(null)
+          return
+        }
+        const p = localPointer(e, width, height)
+        track(p)
+        const item = index.find(p.x - box.left, p.y - box.top, Math.max(20, hitRadius))
+        setHit(item ? { source: index, item } : null)
+      }}
       onPointerMove={(e) => {
         if (dragging) return
-        const rect = e.currentTarget.getBoundingClientRect()
-        const point = index.find(
-          ((e.clientX - rect.left) * width) / rect.width - box.left,
-          ((e.clientY - rect.top) * height) / rect.height - box.top,
-          hitRadius,
-        )
+        const p = localPointer(e, width, height)
+        track(p)
+        const point = index.find(p.x - box.left, p.y - box.top, hitRadius)
         if (active !== point) setHit(point ? { source: index, item: point } : null)
       }}
     >
@@ -110,7 +139,7 @@ export function ScatterLayer<P extends ScatterPoint>({
               top: box.top + active.y - 4,
             }}
           />
-          <Readout width={width} height={height} x={box.left + active.x}>
+          <Readout tracker={ref} y={box.top + active.y} width={width} height={height} x={box.left + active.x}>
             {renderTooltip ? renderTooltip(active.point, active.color) : `${active.point.x}, ${active.point.y}`}
           </Readout>
         </>

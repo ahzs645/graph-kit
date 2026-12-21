@@ -279,3 +279,11 @@ For XY charts use `interactive/XY` (`LineBands` or `XYFrame`) with shared
 `ScatterLayer` for a high-DPI overlay with a coordinate index and original
 typed observations. The host controls zoom and owns its reset button.
 `interactive/geometry` contains the matching projection and zoom functions.
+
+### Interactive charts and parity checks
+
+Cartesian line categories span the plotting area. Bars retain their slots. Use the same `valueGutter` for related charts, `categoryGap` for label clearance and `headroom` for positive automatic line scales. Explicit domains, category ticks and physical distances stay under host control. `verticalGrid` and `activePoints` are optional on Cartesian and timeline charts. On an editable panel figure, `verticalGrid` and `zeroBaseline` travel in chart JSON and apply to preview and print. A fixed panel extent always wins.
+
+Move over the plot or use the arrow keys. Tap or press Enter to pin a reading, Escape to dismiss. A selectable ranking still opens its item. In timelines with a navigator use + and − to zoom, Page Up and Page Down to pan and 0 to reset. Dragging a selection still sends inclusive source positions to linked views. Arrow keys traverse the visible samples on a focused scatter or line-band layer.
+
+Run `npm test` for source, geometry, editor and print checks. After building, `node scripts/benchmark-interaction.mjs` measures screen path generation, range lookup and indexed inspection for up to 100,000 observations. Only dense linear screen paths and navigator previews use per-pixel extrema. The underlying series, null breaks, value inspection, exported data and print geometry retain their original resolution. `node scripts/benchmark.mjs` measures report rendering and page counts separately.

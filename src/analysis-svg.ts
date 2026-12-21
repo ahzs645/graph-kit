@@ -157,7 +157,11 @@ function paint(a: ReturnType<typeof readAnalysis>, font?: ReportFont, print?: { 
       // Explicit limits stay authoritative. Only opt-in guides may widen an automatic axis.
       const refs = panel.references ?? []
       const yd = limits(
-        [...values, ...refs.filter((r) => r.extendScale && !panel.domain).map((r) => r.value)],
+        [
+          ...values,
+          ...(a.zeroBaseline && !panel.domain && values.length ? [0] : []),
+          ...refs.filter((r) => r.extendScale && !panel.domain).map((r) => r.value),
+        ],
         panel.domain,
       )
       const guides = refs.filter((r) => r.value >= yd[0] && r.value <= yd[1])
@@ -180,6 +184,11 @@ function paint(a: ReturnType<typeof readAnalysis>, font?: ReportFont, print?: { 
         text(left - 10, y(t.value) + 5, t.label, left - 25, 14, 'end', muted)
       }
       if (yd[0] < 0 && yd[1] > 0) line(left, y(0), right, y(0), muted)
+      if (a.verticalGrid)
+        for (const tick of a.ticks ?? ticks(domain)) {
+          if (tick.value >= domain[0] && tick.value <= domain[1])
+            line(x(tick.value), top, x(tick.value), bottom, grid, 1, true)
+        }
       axis(domain, bottom, left, right, a.ticks)
       for (const guide of guides) line(left, y(guide.value), right, y(guide.value), guide.color!, 1.8, guide.dashed)
       if (a.marker != null && a.marker >= domain[0] && a.marker <= domain[1])
