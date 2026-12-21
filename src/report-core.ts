@@ -102,7 +102,7 @@ export function moveSeries<T extends SeriesStyle>(series: T[], from: number, to:
 }
 
 export const px = (n: number) => String(Math.round(n * 10) / 10)
-export const escape = (s: string) => s.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;').replaceAll('"', '&quot;')
+export const escape = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')
 
 /** A line in pixel coordinates for a custom frame. Intersect each segment with the
  * two axis intervals so the exported image needs no SVG ids or clip references. */

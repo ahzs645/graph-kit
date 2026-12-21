@@ -5,7 +5,7 @@ import { readXYChart, renderXYChartSvg, type XYChart } from './report-xy.js'
 
 export { moveSeries, seriesStyle, reportColors, reportDashes, reportLimits, renderSeriesLine } from './report-core.js'
 export type { FrameOptions, ReportFont, PlotBox, Point, SeriesStyle } from './report-core.js'
-export { readXYChart, type XYChart, type XYSeries } from './report-xy.js'
+export { readXYChart, type XYChart, type XYSeries, type AxisLabel, type ChartAnnotation } from './report-xy.js'
 export { distributionPoints, readDistribution, type DistributionChart, type DistributionSeries } from './report-distribution.js'
 export { pasteXYSeries, parseBinValues, chartCsv } from './report-data.js'
 export type ReportChart = XYChart | DistributionChart

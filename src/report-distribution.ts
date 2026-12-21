@@ -155,6 +155,7 @@ export function renderDistributionSvg(input: unknown, face?: ReportFont): string
   const parts = [
     `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${height}" viewBox="0 0 ${w} ${height}" role="img">`,
     `<title>${escape(o.title || o.description || 'Distribution')}</title>`,
+    o.description ? `<desc>${escape(o.description)}</desc>` : '',
     `<rect width="${w}" height="${height}" fill="#ffffff"/><g font-family="Times New Roman, Times, serif" font-size="13">`,
   ]
   function line(a: number, b: number, c: number, d: number, stroke = axis, weight = 1, extra = '') {
