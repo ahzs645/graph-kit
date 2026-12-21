@@ -23,6 +23,11 @@ export interface CartesianOptions {
   series: readonly CartesianSeries[]
   /** Sorted physical coordinates for sampled lines. Omit for equally spaced categories. */
   x?: readonly number[]
+  /** Equal-width bins span the domain edge to edge. Markers use the measured value, not a bin index. */
+  histogram?: {
+    domain: readonly [number, number]
+    markers?: readonly { value: number; label: string; dashed?: boolean }[]
+  }
   formatX?: (value: number) => string
   formatTick?: (value: number) => string
   horizontal?: boolean
@@ -93,6 +98,13 @@ export function cartesianLayout(options: CartesianOptions) {
   if (new Set(series.map((s) => s.id)).size !== series.length) throw Error('Series ids must be unique.')
   if (series.some((s) => s.values.length !== count)) throw Error('Series length must match the category count.')
   if (horizontal && shown.some((s) => s.kind !== 'bar')) throw Error('Horizontal charts require bars.')
+  const bins = options.histogram
+  if (bins) {
+    const [min, max] = bins.domain
+    if (horizontal || x || series.length !== 1 || series[0].kind !== 'bar')
+      throw Error('Histograms require one vertical bar series.')
+    if (!finiteValue(min) || !finiteValue(max) || min >= max) throw Error('Invalid histogram domain.')
+  }
   if (
     x &&
     (bars.length || horizontal || x.length !== count || x.some((v, i) => !finiteValue(v) || (i > 0 && v < x[i - 1])))
@@ -141,7 +153,7 @@ export function cartesianLayout(options: CartesianOptions) {
       high += margin
     } else high = low + 1
   }
-  const angle = horizontal || x ? 0 : clamp(options.angle ?? 0, 0, 70)
+  const angle = horizontal || x || bins ? 0 : clamp(options.angle ?? 0, 0, 70)
   const bottom = height - 25 - (angle ? 38 : 0) - (options.xTitle ? 18 : 0)
   const top = 10
   const nticks = Math.max(2, Math.floor((horizontal ? width * 0.6 : bottom - top) / (horizontal ? 60 : 40)))
@@ -172,6 +184,7 @@ export function cartesianLayout(options: CartesianOptions) {
   const start = horizontal ? top : left
   const span = Math.max(1, horizontal ? bottom - top : right - left)
   const step = span / Math.max(1, count)
+  const binScale = bins ? scaleLinear().domain(bins.domain).range([left, right]) : null
   const sampleScale =
     x && count
       ? scaleLinear()
@@ -226,11 +239,17 @@ export function cartesianLayout(options: CartesianOptions) {
     if (count) longest = Math.max(longest, textWidth(labels[count - 1], 11))
     const projected = angle ? Math.min(longest, 42 / Math.sin(rad)) * Math.cos(rad) + 8 : longest
     const capacity = Math.max(2, 1 + Math.floor((span - (angle ? 0 : longest / 2)) / (projected + gap)))
-    const candidates = sampleScale
-      ? sampleScale.ticks(Math.max(2, Math.floor(span / 68))).map((v) => ({ anchor: sampleScale(v), full: formatX(v) }))
+    const numeric = binScale ?? sampleScale
+    const candidates = numeric
+      ? numeric.ticks(Math.max(2, Math.floor(span / 68))).map((v) => ({ anchor: numeric(v), full: formatX(v) }))
       : (options.categoryTicks ?? labelIndices(count, capacity))
           .filter((i) => i >= 0 && i < count)
           .map((i) => ({ anchor: at(i), full: labels[i] }))
+    if (binScale && bins) {
+      const [min, max] = bins.domain
+      if (candidates[0]?.anchor !== left) candidates.unshift({ anchor: left, full: formatX(min) })
+      if (candidates.at(-1)?.anchor !== right) candidates.push({ anchor: right, full: formatX(max) })
+    }
     const boxes = candidates.map(({ anchor, full }) => {
       const limit = angle ? Math.min((anchor - 3) / Math.cos(rad), 42 / Math.sin(rad)) : span
       const text = clipText(full, Math.max(1, limit))
@@ -256,5 +275,5 @@ export function cartesianLayout(options: CartesianOptions) {
     }
   }
   const ticks = valueTicks.map((v, i) => ({ value: v, pos: scale(v), label: tickLabels[i] }))
-  return { left, right, top, bottom, step, angle, at, nearest, scale, ticks, labelsAt, shown, rects, paths }
+  return { left, right, top, bottom, step, angle, at, nearest, scale, binScale, ticks, labelsAt, shown, rects, paths }
 }

@@ -321,6 +321,21 @@ export function CartesianPlot(props: CartesianPlotProps) {
       <Interaction layout={layout} options={options}>
         <Axes layout={layout} options={options} />
         <Marks layout={layout} />
+        {options.histogram?.markers?.map(({ value, label, dashed }, i) => {
+          const x = layout.binScale?.(value)
+          if (!finiteValue(x) || x < layout.left || x > layout.right) return null
+          return (
+            <g key={i} data-graphkit="histogram-marker" pointerEvents="none">
+              <title>{label}</title>
+              <path
+                d={`M${x},${layout.top}V${layout.bottom}`}
+                stroke="var(--gk-tooltip-fg, currentColor)"
+                strokeWidth={dashed ? 1 : 2}
+                strokeDasharray={dashed ? '3 3' : undefined}
+              />
+            </g>
+          )
+        })}
       </Interaction>
       {legend && (
         <div
