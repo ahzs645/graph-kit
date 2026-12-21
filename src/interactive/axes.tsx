@@ -3,7 +3,7 @@ import { textWidth } from '../fitLabel.js'
 import { FONT } from '../theme.js'
 import type { ChartAxis, AxisStyle } from './types.js'
 import type { plotBounds } from './geometry.js'
-import type { ReactNode } from 'react'
+export { Readout } from './Readout.js'
 
 export const numberLabel = (n: number) => n.toLocaleString('en-CA', { maximumFractionDigits: 3 })
 type Box = ReturnType<typeof plotBounds>
@@ -15,46 +15,6 @@ export function axisValues(extent: Extent, axis: ChartAxis, count: number) {
   if (axis.ticks) return axis.ticks.filter((v) => inRange(v, extent))
   if (axis.time) return scaleUtc().domain([lo, hi]).ticks(count).map(Number)
   return ticks(lo, hi, count)
-}
-
-/** The hover card is in the same measured viewport as the SVG, even inside a narrow map panel. */
-export function Readout({
-  x,
-  width,
-  height,
-  children,
-}: {
-  x: number
-  width: number
-  height: number
-  children: ReactNode
-}) {
-  return (
-    <div
-      role="tooltip"
-      style={{
-        position: 'absolute',
-        zIndex: 1,
-        pointerEvents: 'none',
-        top: 6,
-        ...(x > width / 2 ? { left: 6 } : { right: 6 }),
-        padding: '5px 8px',
-        maxWidth: Math.max(1, width - 12),
-        maxHeight: Math.max(1, height - 12),
-        boxSizing: 'border-box',
-        overflow: 'hidden',
-        whiteSpace: 'normal',
-        overflowWrap: 'anywhere',
-        fontSize: 12,
-        borderRadius: 6,
-        border: '1px solid #8886',
-        background: 'var(--gk-tooltip-bg, Canvas)',
-        color: 'var(--gk-tooltip-fg, CanvasText)',
-      }}
-    >
-      {children}
-    </div>
-  )
 }
 
 export function Axes({

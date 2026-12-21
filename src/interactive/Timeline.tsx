@@ -1,9 +1,11 @@
+import { envelope } from './preview.js'
+import { usePointerAnchor, localPointer } from './Readout.js'
 import { area, curveMonotoneX, curveLinear, scaleLinear } from 'd3'
 import { useId, useMemo, useState, useRef, type PointerEvent, type ReactNode } from 'react'
 import { LiveBar, LiveLine } from '../react/LiveMarks.js'
 import { Axes, numberLabel, Readout } from './axes.js'
 import { Navigator } from './Navigator.js'
-import { plotBounds, selectedRange, type NumericRange } from './geometry.js'
+import { plotBounds, selectedRange, stepWindow, type NumericRange } from './geometry.js'
 import { timelineLayout, valid, type TimelineOptions } from './timelineLayout.js'
 import type { ChartAxis, ChartBand, SeriesStyle, AxisStyle, TimelineRow } from './types.js'
 
@@ -17,6 +19,8 @@ export interface TimelineProps extends TimelineOptions {
   axisStyle?: AxisStyle
   bands?: readonly ChartBand[]
   showPoints?: boolean
+  verticalGrid?: boolean
+  activePoints?: boolean
   missingLabel?: string
   formatValue?: (v: number, series: SeriesStyle) => string
   formatTooltipX?: (v: number) => string
@@ -46,6 +50,8 @@ export function Timeline(props: TimelineProps) {
   } = props
   const id = 'gk' + useId().replace(/:/g, '')
   const [hover, setHover] = useState(-1)
+  const { track, ref } = usePointerAnchor()
+  const [pin, setPin] = useState<{ rows: typeof rows; i: number } | null>(null)
   const [drag, setDrag] = useState<[number, number] | null>(null)
   const start = useRef<number | null>(null)
   const model = useMemo(
@@ -87,10 +93,13 @@ export function Timeline(props: TimelineProps) {
       model &&
       series.map((item, k) => {
         const scale = item.axis === 'right' && rightY ? rightY : y
-        const points = model.visible.map((row) => {
-          const v = row[item.id]
-          return { x: x(row.x), y: valid(v) ? scale(v) : null }
-        })
+        const points =
+          item.kind === 'bar'
+            ? []
+            : model.visible.map((row) => {
+                const v = row[item.id]
+                return { x: x(row.x), y: valid(v) ? scale(v) : null }
+              })
         if (item.kind === 'bar' && model.slots) {
           const slot = model.bars.indexOf(item)
           return (
@@ -148,7 +157,12 @@ export function Timeline(props: TimelineProps) {
                 />
               </>
             )}
-            <LiveLine points={points} type={item.curve} stroke={item.color} strokeWidth={item.strokeWidth ?? 1.8} />
+            <LiveLine
+              points={!item.curve || item.curve === 'linear' ? envelope(points, box.width) : points}
+              type={item.curve}
+              stroke={item.color}
+              strokeWidth={item.strokeWidth ?? 1.8}
+            />
             {points.map((p, i) =>
               p.y != null && (showPoints || item.radius || (points[i - 1]?.y == null && points[i + 1]?.y == null)) ? (
                 <circle key={i} data-graphkit="sample" cx={p.x} cy={p.y} r={item.radius ?? 3} fill={item.color} />
@@ -161,20 +175,31 @@ export function Timeline(props: TimelineProps) {
   )
   if (!model || box.width <= 1 || box.height <= 1) return null
   const { xs, first, last } = model
-  const active = hover >= first && hover <= last ? hover : -1
+  const pinned = pin?.rows === rows && pin.i >= first && pin.i <= last ? pin.i : -1
+  const active = pinned >= 0 ? pinned : hover >= first && hover <= last ? hover : -1
   const position = (i: number) => {
     const s = model.slots?.[i - first]
     return x(s ? (s.left + s.right) / 2 : xs[i])
   }
+  const dots =
+    active < 0
+      ? []
+      : series.flatMap((item) => {
+          const v = rows[active][item.id]
+          if (item.kind === 'bar' || !valid(v)) return []
+          const cy = (item.axis === 'right' && rightY ? rightY : y)(v)
+          return cy < top || cy > bottom ? [] : [{ id: item.id, cy, color: item.colorFor?.(v) ?? item.color }]
+        })
   function hit(e: PointerEvent<SVGSVGElement>) {
-    const rect = e.currentTarget.getBoundingClientRect()
-    const px = ((e.clientX - rect.left) * width) / rect.width,
-      py = ((e.clientY - rect.top) * (height - (onRange ? 32 : 0))) / rect.height
+    const { x: px, y: py } = localPointer(e, width, height - (onRange ? 32 : 0))
+    track({ x: px, y: py })
     if (start.current == null && (px < left - 4 || px > left + box.width + 4 || py < top - 4 || py > bottom + 4))
       return -1
     return model!.nearest(x.invert(px))
   }
   function cancel() {
+    setPin(null)
+    track()
     start.current = null
     setDrag(null)
     setHover(-1)
@@ -187,22 +212,33 @@ export function Timeline(props: TimelineProps) {
         height={height - (onRange ? 32 : 0)}
         role="img"
         aria-label={label}
+        aria-description={
+          'Arrows inspect values. Tap or press Enter to pin. Escape dismisses.' +
+          (onRange ? ' Plus and minus zoom. Page Up and Page Down pan. Zero resets.' : '')
+        }
         tabIndex={0}
         style={{ display: 'block', touchAction: onRange ? 'pan-y' : undefined, userSelect: 'none' }}
         onPointerDown={(e) => {
-          if (e.button !== 0) return
+          if (e.button !== 0 || !e.isPrimary) return
           const i = hit(e)
-          if (i < 0) return
+          if (i < 0) {
+            cancel()
+            return
+          }
           setHover(i)
           if (onRange) {
             start.current = i
             e.currentTarget.setPointerCapture(e.pointerId)
-          }
+          } else setPin(pinned === i ? null : { i, rows })
         }}
         onPointerMove={(e) => {
+          if (pinned >= 0 && start.current == null) return
           const i = hit(e)
           setHover(i)
-          if (start.current != null) setDrag([start.current, i])
+          if (start.current != null && i !== start.current) {
+            setPin(null)
+            setDrag([start.current, i])
+          } else if (drag) setDrag(null)
         }}
         onPointerLeave={() => {
           if (start.current == null) setHover(-1)
@@ -213,16 +249,43 @@ export function Timeline(props: TimelineProps) {
           const b = hit(e)
           start.current = null
           setDrag(null)
+          if (a === b) setPin(pinned === b ? null : { i: b, rows })
           if (a !== b) {
+            setPin(null)
             setHover(-1)
             onRange?.(selectedRange(xs, a, b))
           }
         }}
         onPointerCancel={cancel}
         onBlur={cancel}
-        onDoubleClick={() => onRange?.(null)}
+        onDoubleClick={() => {
+          cancel()
+          onRange?.(null)
+        }}
         onKeyDown={(e) => {
+          if (
+            onRange &&
+            ['+', '=', '-', '0', 'PageUp', 'PageDown'].includes(e.key) &&
+            !e.ctrlKey &&
+            !e.metaKey &&
+            !e.altKey
+          ) {
+            e.preventDefault()
+            e.stopPropagation()
+            cancel()
+            onRange(stepWindow(xs, first, last, e.key, active))
+            return
+          }
+          if (['ArrowRight', 'ArrowLeft', 'Home', 'End'].includes(e.key)) {
+            track()
+            setPin(null)
+          }
           switch (e.key) {
+            case 'Enter':
+            case ' ':
+              if (active < 0) return
+              setPin(pinned === active ? null : { i: active, rows })
+              break
             case 'ArrowRight':
               setHover(active < 0 ? first : Math.min(last, active + 1))
               break
@@ -266,6 +329,7 @@ export function Timeline(props: TimelineProps) {
           yAxis={yAxis}
           rightAxis={rightAxis}
           style={axisStyle}
+          verticalGrid={props.verticalGrid ?? !model.bars.length}
         />
         <g clipPath={`url(#${id})`}>
           {props.bands?.map((b) => {
@@ -325,6 +389,23 @@ export function Timeline(props: TimelineProps) {
               opacity={0.13}
             />
           )}
+          {active >= 0 &&
+            !drag &&
+            props.activePoints !== false &&
+            dots.map((d) => (
+              <circle
+                key={d.id}
+                data-gk-overlay=""
+                data-graphkit="active-point"
+                pointerEvents="none"
+                cx={position(active)}
+                cy={d.cy}
+                r={4}
+                fill={d.color}
+                stroke="var(--gk-tooltip-bg, Canvas)"
+                strokeWidth={1.8}
+              />
+            ))}
           {active >= 0 && !drag && (
             <line
               data-gk-overlay=""
@@ -356,7 +437,13 @@ export function Timeline(props: TimelineProps) {
       )}
       <div aria-live="polite">
         {active >= 0 && !drag && (
-          <Readout x={position(active)} width={width} height={height}>
+          <Readout
+            tracker={ref}
+            x={position(active)}
+            y={dots[0]?.cy ?? (top + bottom) / 2}
+            width={width}
+            height={height - (onRange ? 32 : 0)}
+          >
             {props.renderTooltip ? (
               props.renderTooltip(rows[active], active)
             ) : (

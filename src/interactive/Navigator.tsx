@@ -1,3 +1,4 @@
+import { envelope } from './preview.js'
 import { memo, useRef, useState, type PointerEvent } from 'react'
 import { scaleLinear } from 'd3'
 import { LiveLine, LiveBar } from '../react/LiveMarks.js'
@@ -48,7 +49,7 @@ const Preview = memo(function Preview({ width, xs, rows, series, showPoints }: P
         const points = values.map((n, i) => ({ x: x(xs[i]), y: valid(n) ? y(n) : null }))
         return (
           <g key={item.id}>
-            <LiveLine points={points} stroke={item.color} strokeWidth={1} />
+            <LiveLine points={envelope(points, width)} stroke={item.color} strokeWidth={1} />
             {(showPoints || points.length === 1) &&
               points.map((p, i) =>
                 p.y == null ? null : <circle key={i} cx={p.x} cy={p.y} r={1.8} fill={item.color} />,
@@ -197,6 +198,7 @@ export function Navigator({
             <title>
               {label} · {format(xs[row])}
             </title>
+            <rect x={anchor + (j ? -10 : -12)} width={22} height={32} fill="transparent" />
             <rect x={anchor + (j ? 0 : -10)} y={0} width={10} height={32} fill="currentColor" rx={2} />
             <path stroke="white" d={`M${anchor + (j ? 5 : -5)},9v14`} />
             {focus === j && (

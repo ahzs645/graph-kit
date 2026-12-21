@@ -39,11 +39,36 @@ export function numericExtent(
 export function rangeIndices(values: readonly number[], range: NumericRange): readonly [number, number] {
   if (!values.length) return [0, 0]
   if (!range) return [0, values.length - 1]
-  const first = values.findIndex((value) => value >= range[0])
-  const start = first < 0 ? values.length - 1 : first
-  let end = start
-  for (let index = start; index < values.length && values[index] <= range[1]; index++) end = index
-  return [start, end]
+  function bound(v: number, upper: boolean) {
+    let a = 0,
+      b = values.length
+    while (a < b) {
+      const mid = (a + b) >>> 1
+      if (values[mid] < v || (upper && values[mid] === v)) a = mid + 1
+      else b = mid
+    }
+    return a
+  }
+  const first = Math.min(values.length - 1, bound(range[0], false))
+  return [first, Math.max(first, bound(range[1], true) - 1)]
+}
+
+/** Move an inclusive window without shifting its length at a boundary. */
+export function stepWindow(xs: readonly number[], first: number, last: number, key: string, focus = -1) {
+  if (key === '0') return null
+  const length = last - first + 1
+  const move = Math.max(1, Math.floor(length / 4))
+  const count =
+    key === '-'
+      ? Math.min(xs.length, Math.max(2, length * 2))
+      : key === '+' || key === '='
+        ? Math.max(1, Math.ceil(length / 2))
+        : length
+  const center = focus >= first && focus <= last ? focus : (first + last) / 2
+  const from =
+    key === 'PageUp' ? first - move : key === 'PageDown' ? first + move : Math.round(center - (count - 1) / 2)
+  const a = Math.max(0, Math.min(xs.length - count, from))
+  return selectedRange(xs, a, a + count - 1)
 }
 
 /** An inclusive source window, also used for linked chart callbacks. */
@@ -98,4 +123,24 @@ export function zoomDomain(domain: XYDomain, factor = 0.5): XYDomain {
   const dx = ((x1 - x0) * (1 - factor)) / 2,
     dy = ((y1 - y0) * (1 - factor)) / 2
   return [x0 + dx, x1 - dx, y0 + dy, y1 - dy]
+}
+
+/** Keep keyboard panning and zooming inside the caller's actual observations. */
+export function changeViewport(domain: XYDomain, extent: XYDomain, key: string): XYDomain | null {
+  const [l, r, b, t] = domain
+  const x = r - l,
+    y = t - b
+  const proposed = key === '-' ? zoomDomain(domain, 2) : key === '+' || key === '=' ? zoomDomain(domain) : domain
+  const dx = key === 'ArrowRight' ? x / 5 : key === 'ArrowLeft' ? -x / 5 : 0
+  const dy = key === 'ArrowUp' ? y / 5 : key === 'ArrowDown' ? -y / 5 : 0
+  const fit = (a: number, z: number, lo: number, hi: number, delta: number) => {
+    const size = Math.min(z - a, hi - lo)
+    const from = Math.max(lo, Math.min(hi - size, a + delta))
+    return [from, Math.min(hi, from + size)]
+  }
+  const [x0, x1] = fit(proposed[0], proposed[1], extent[0], extent[1], dx)
+  const [y0, y1] = fit(proposed[2], proposed[3], extent[2], extent[3], dy)
+  if (!(x1 > x0 && y1 > y0)) return domain
+  const result: XYDomain = [x0, x1, y0, y1]
+  return result.every((v, i) => v === extent[i]) ? null : result
 }

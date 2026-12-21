@@ -1,3 +1,4 @@
+import { usePointerAnchor, localPointer } from './Readout.js'
 import { area } from 'd3'
 import { useMemo, useId, useState, type ReactNode } from 'react'
 import { LiveLine } from '../react/LiveMarks.js'
@@ -104,6 +105,7 @@ export function LineBands<P extends LineBandPoint>({
   renderTooltip?: (point: P, series: LineBandSeries<P>) => ReactNode
 }) {
   const { width, height, domain, insets, drag, xAxis, yAxis } = frame
+  const { ref, track } = usePointerAnchor()
   const [hover, setHover] = useState<{
     point: P
     item: LineBandSeries<P>
@@ -126,26 +128,67 @@ export function LineBands<P extends LineBandPoint>({
       })),
     [series, x, y],
   )
+  function inspect(e: React.PointerEvent<HTMLDivElement>) {
+    if (drag) return
+    const p = localPointer(e, width, height)
+    track(p)
+    const result = nearestLinePoint(series, domain, width, height, insets, p.x, p.y, highlightOnHover ? 12 : Infinity)
+    if (result?.point !== active?.point || result?.series !== active?.item)
+      setHover(result ? { point: result.point, item: result.series, source: series, domain } : null)
+  }
   return (
     <div
       style={{ position: 'relative', width, height }}
-      onPointerMove={(e) => {
-        if (drag) return
-        const rect = e.currentTarget.getBoundingClientRect()
-        const result = nearestLinePoint(
-          series,
-          domain,
-          width,
-          height,
-          insets,
-          ((e.clientX - rect.left) * width) / rect.width,
-          ((e.clientY - rect.top) * height) / rect.height,
-          highlightOnHover ? 12 : Infinity,
-        )
-        if (result?.point !== active?.point || result?.series !== active?.item)
-          setHover(result ? { point: result.point, item: result.series, source: series, domain } : null)
+      role="group"
+      tabIndex={0}
+      aria-label="Line observations"
+      aria-description="Arrow keys inspect visible points. Escape dismisses."
+      onKeyDown={(e) => {
+        if (e.key === 'Escape') {
+          if (active) e.stopPropagation()
+          setHover(null)
+          return
+        }
+        if (!['ArrowRight', 'ArrowLeft'].includes(e.key) || drag) return
+        e.preventDefault()
+        e.stopPropagation()
+        track()
+        const dir = e.key === 'ArrowRight' ? 1 : -1
+        for (
+          let i = active ? series.indexOf(active.item) : dir > 0 ? 0 : series.length - 1;
+          i >= 0 && i < series.length;
+          i += dir
+        ) {
+          const item = series[i]
+          for (
+            let j =
+              active?.item === item ? item.points.indexOf(active.point) + dir : dir > 0 ? 0 : item.points.length - 1;
+            j >= 0 && j < item.points.length;
+            j += dir
+          ) {
+            const point = item.points[j]
+            if (
+              valid(point.y) &&
+              point.x >= domain[0] &&
+              point.x <= domain[1] &&
+              point.y >= domain[2] &&
+              point.y <= domain[3]
+            ) {
+              setHover({ point, item, source: series, domain })
+              return
+            }
+          }
+        }
       }}
-      onPointerLeave={() => setHover(null)}
+      onPointerMove={inspect}
+      onPointerDown={(e) => {
+        if (e.pointerType === 'touch') inspect(e)
+      }}
+      onPointerLeave={(e) => {
+        if (e.pointerType !== 'touch') setHover(null)
+      }}
+      onBlur={() => setHover(null)}
+      onPointerCancel={() => setHover(null)}
     >
       <XYFrame {...frame}>
         {projected.map(({ item, band, points }) => (
@@ -177,7 +220,7 @@ export function LineBands<P extends LineBandPoint>({
         )}
       </XYFrame>
       {active && (
-        <Readout x={x(active.point.x)} width={width} height={height}>
+        <Readout tracker={ref} y={y(active.point.y!)} x={x(active.point.x)} width={width} height={height}>
           {renderTooltip ? (
             renderTooltip(active.point, active.item)
           ) : (

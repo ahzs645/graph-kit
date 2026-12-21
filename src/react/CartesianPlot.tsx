@@ -1,3 +1,4 @@
+import { Readout, localPointer, usePointerAnchor } from '../interactive/Readout.js'
 import { useState, type ReactNode, type MouseEvent } from 'react'
 import { cartesianLayout, finiteValue, type CartesianOptions, type CartesianSeries } from '../cartesian.js'
 import { clipText } from '../fitLabel.js'
@@ -12,6 +13,7 @@ export interface CartesianPlotProps extends CartesianOptions {
   selectedIndex?: number
   onSelect?: (index: number) => void
   legend?: boolean
+  activePoints?: boolean
   onVisibilityChange?: (id: string, visible: boolean) => void
 }
 
@@ -22,6 +24,21 @@ function Axes({ layout, options }: { layout: Layout; options: CartesianOptions }
   const { horizontal, labels, xTitle, height } = options
   return (
     <g fill="currentColor" fontSize={11}>
+      {!horizontal &&
+        (options.verticalGrid ?? layout.paths.length > 0) &&
+        labelsAt.map(({ anchor }, i) => (
+          <line
+            key={'grid' + i}
+            data-graphkit="vertical-grid"
+            x1={anchor}
+            x2={anchor}
+            y1={top}
+            y2={bottom}
+            stroke="currentColor"
+            strokeOpacity={0.15}
+            strokeDasharray="3 3"
+          />
+        ))}
       {ticks.map(({ value, pos, label }) => (
         <g key={value}>
           <line
@@ -59,12 +76,13 @@ function Axes({ layout, options }: { layout: Layout; options: CartesianOptions }
               </text>
             )
           })
-        : labelsAt.map(({ pos, text }, i) => (
+        : labelsAt.map(({ pos, text, full }, i) => (
             <text
               key={i}
               textAnchor={angle ? 'end' : 'middle'}
               transform={`translate(${pos},${bottom + 15}) rotate(${-angle})`}
             >
+              {text !== full && <title>{full}</title>}
               {text}
             </text>
           ))}
@@ -126,15 +144,30 @@ function Interaction({
   const { labels, horizontal, width, height, label, formatValue = String, onSelect, selectedIndex } = options
   const { top, left, bottom, right, at, nearest, shown } = layout
   const [hover, setHover] = useState(-1)
-  const active = hover >= 0 && hover < labels.length ? hover : -1
+  const [pin, pinRow] = useState<{ index: number; label: string } | null>(null)
+  const pinned = pin && labels[pin.index] === pin.label ? pin.index : -1
+  const { track, ref } = usePointerAnchor()
+  function clear() {
+    pinRow(null)
+    setHover(-1)
+    track()
+  }
+  const active = pinned >= 0 ? pinned : hover >= 0 && hover < labels.length ? hover : -1
   const selected = selectedIndex != null && selectedIndex >= 0 && selectedIndex < labels.length ? selectedIndex : -1
   function hit(e: MouseEvent<SVGSVGElement>) {
-    const bounds = e.currentTarget.getBoundingClientRect()
-    const x = ((e.clientX - bounds.left) * width) / bounds.width
-    const y = ((e.clientY - bounds.top) * height) / bounds.height
-    if (!bounds.width || !bounds.height || x < (horizontal ? 0 : left) || x > right || y < top || y > bottom) return -1
+    const { x, y } = localPointer(e, width, height)
+    track({ x, y })
+    if (x < (horizontal ? 0 : left) || x > right || y < top || y > bottom) return -1
     return nearest(horizontal ? y : x)
   }
+  const dots =
+    active < 0
+      ? []
+      : layout.paths.flatMap(({ series, points }) => {
+          const p = points[active]
+          return p?.y == null ? [] : [{ ...p, y: p.y, id: series.id, color: series.color }]
+        })
+  const bar = horizontal && active >= 0 ? layout.rects.find((d) => d.index === active) : undefined
   const marker = (i: number, pinned: boolean) =>
     i < 0 ? null : (
       <line
@@ -160,19 +193,31 @@ function Interaction({
         tabIndex={labels.length ? 0 : undefined}
         aria-description={
           'Use arrow keys to inspect rows, Home and End to jump, Escape to dismiss.' +
-          (onSelect ? ' Enter or Space selects the row.' : '')
+          (onSelect ? ' Enter or Space selects the row.' : ' Click or press Enter to pin a value.')
         }
-        onPointerMove={(e) => setHover(hit(e))}
+        onPointerMove={(e) => {
+          if (pinned < 0) setHover(hit(e))
+        }}
+        onPointerCancel={clear}
         onPointerLeave={() => setHover(-1)}
-        onBlur={() => setHover(-1)}
+        onBlur={clear}
         onClick={(e) => {
           const row = hit(e)
+          if (row < 0 || row === pinned) {
+            clear()
+            return
+          }
           setHover(row)
-          if (row >= 0) onSelect?.(row)
+          if (onSelect) onSelect(row)
+          else pinRow({ index: row, label: labels[row] })
         }}
         onKeyDown={(e) => {
           if (!labels.length) return
           const row = active < 0 ? selected : active
+          if (e.key.startsWith('Arrow') || e.key === 'Home' || e.key === 'End') {
+            pinRow(null)
+            track()
+          }
           switch (e.key) {
             case 'Home':
               setHover(0)
@@ -190,12 +235,14 @@ function Interaction({
               break
             case 'Escape':
               if (active < 0) return
-              setHover(-1)
+              clear()
               break
             case 'Enter':
             case ' ':
-              if (!onSelect || row < 0) return
-              onSelect(row)
+              if (row < 0) return
+              if (onSelect) onSelect(row)
+              else if (pinned === row) clear()
+              else pinRow({ index: row, label: labels[row] })
               break
             default:
               return
@@ -206,33 +253,31 @@ function Interaction({
       >
         {children}
         {marker(selected, true)}
-        {marker(active, false)}
+        <g data-gk-overlay="" pointerEvents="none">
+          {marker(active, pinned >= 0)}
+          {options.activePoints !== false &&
+            dots.map((d) => (
+              <circle
+                key={d.id}
+                data-graphkit="active-point"
+                cx={d.x}
+                cy={d.y}
+                r={4}
+                stroke="var(--gk-tooltip-bg, Canvas)"
+                strokeWidth={1.8}
+                fill={d.color}
+              />
+            ))}
+        </g>
       </svg>
-      <div
-        role="status"
-        aria-atomic="true"
-        style={{
-          position: 'absolute',
-          pointerEvents: 'none',
-          top: horizontal && active >= 0 && at(active) < height / 2 ? undefined : 4,
-          bottom: horizontal ? 4 : undefined,
-          ...(!horizontal && active >= 0 && at(active) > width / 2 ? { left: 4 } : { right: 4 }),
-          maxWidth: 'calc(100% - 8px)',
-          maxHeight: height - 8,
-          overflow: 'hidden',
-        }}
-      >
+      <div role="status" aria-atomic="true">
         {active >= 0 && (
-          <div
-            style={{
-              background: 'var(--gk-tooltip-bg, Canvas)',
-              color: 'var(--gk-tooltip-fg, CanvasText)',
-              padding: '5px 8px',
-              borderRadius: 6,
-              border: '1px solid #8887',
-              fontSize: 12,
-              overflowWrap: 'anywhere',
-            }}
+          <Readout
+            tracker={ref}
+            x={horizontal ? (bar ? bar.x + bar.width : left) : at(active)}
+            y={horizontal ? at(active) : (dots[0]?.y ?? (top + bottom) / 2)}
+            width={width}
+            height={height}
           >
             <strong>{options.labelForRow?.(active) ?? labels[active]}</strong>
             {shown.map((s) => {
@@ -246,7 +291,7 @@ function Interaction({
                 </div>
               )
             })}
-          </div>
+          </Readout>
         )}
       </div>
     </div>
@@ -292,7 +337,12 @@ export function CartesianPlot(props: CartesianPlotProps) {
                 type="button"
                 aria-pressed={!s.hidden}
                 disabled={!s.hidden && layout.shown.length === 1}
-                style={{ textDecoration: s.hidden ? 'line-through' : undefined, color: 'inherit', font: 'inherit' }}
+                style={{
+                  minHeight: 30,
+                  textDecoration: s.hidden ? 'line-through' : undefined,
+                  color: 'inherit',
+                  font: 'inherit',
+                }}
                 onClick={() => onVisibilityChange(s.id, !!s.hidden)}
               >
                 {content}
