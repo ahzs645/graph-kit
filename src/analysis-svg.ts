@@ -151,9 +151,9 @@ function paint(a: ReturnType<typeof readAnalysis>, font?: ReportFont, print?: { 
     )
     for (const panel of a.panels) {
       text(36, top + 9, [panel.label, panel.unit].filter(Boolean).join(' · '), width - 72, 18)
-      const values = panel.series.flatMap((s) =>
-        s.points.flatMap((p) => (p.y === null ? [] : [p.y, ...(p.range ?? [])])),
-      )
+      // Keep the shared horizontal extent and labelled dates stable across toggles.
+      const visible = panel.series.filter((s) => !s.hidden)
+      const values = visible.flatMap((s) => s.points.flatMap((p) => (p.y === null ? [] : [p.y, ...(p.range ?? [])])))
       // Explicit limits stay authoritative. Only opt-in guides may widen an automatic axis.
       const refs = panel.references ?? []
       const yd = limits(
@@ -164,7 +164,7 @@ function paint(a: ReturnType<typeof readAnalysis>, font?: ReportFont, print?: { 
       const entries =
         a.legend === false
           ? []
-          : panel.series.map((s) => ({
+          : visible.map((s) => ({
               label: [s.name, s.band].filter(Boolean).join(' · '),
               color: s.color!,
               dashed: s.dashed,
@@ -186,7 +186,7 @@ function paint(a: ReturnType<typeof readAnalysis>, font?: ReportFont, print?: { 
         line(x(a.marker), top, x(a.marker), bottom, ink, 1.5, true)
       if (!values.length) text((left + right) / 2, (top + bottom) / 2, 'No observations', 300, 16, 'middle', muted)
       const pair = (p: Observation, v: number) => px(x(p.x)) + ',' + px(y(v))
-      for (const s of panel.series)
+      for (const s of visible)
         if (s.band) {
           for (const run of traceRuns(s.points, true, a.maxGap)) {
             const bound = (i: number) => run.map((p) => pair(p, p.range![i]))
@@ -198,7 +198,7 @@ function paint(a: ReturnType<typeof readAnalysis>, font?: ReportFont, print?: { 
               )
           }
         }
-      for (const s of panel.series)
+      for (const s of visible)
         for (const run of traceRuns(s.points, false, a.maxGap)) {
           if (run.length > 1 && !s.marksOnly)
             parts.push(

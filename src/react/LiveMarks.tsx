@@ -1,4 +1,4 @@
-import { curveLinear, curveMonotoneX, curveStepAfter, curveStepBefore, curveStep, line } from 'd3'
+import { arc, curveLinear, curveMonotoneX, curveStepAfter, curveStepBefore, curveStep, line } from 'd3'
 import type { Ref, SVGProps } from 'react'
 
 /** Geometry is in the host's projected coordinates. Keep its clip, brush, hover
@@ -159,13 +159,17 @@ export function LivePoint({
 }
 
 /** Individual fills retain the density of overlapping observations. */
+export function drawPoint(ctx: CanvasRenderingContext2D, x: number, y: number, radius: number) {
+  if (!(radius > 0) || !Number.isFinite(x) || !Number.isFinite(y) || !Number.isFinite(radius)) return
+  ctx.beginPath()
+  ctx.arc(x, y, radius, 0, Math.PI * 2)
+  ctx.fill()
+}
+
 export function drawPoints(ctx: CanvasRenderingContext2D, points: readonly XY[], radius: number) {
   if (!(radius > 0) || !Number.isFinite(radius)) return
   for (const point of points) {
-    if (!valid(point)) continue
-    ctx.beginPath()
-    ctx.arc(point.x, point.y, radius, 0, Math.PI * 2)
-    ctx.fill()
+    drawPoint(ctx, point.x, point.y, radius)
   }
 }
 
@@ -211,3 +215,23 @@ export function Point(props: SVGProps<SVGCircleElement>) {
 }
 export const liveAxis = { fontSize: 11, fontFamily: 'inherit', tickLine: false, axisLine: false }
 export const liveMarks = { line: <LiveLine />, bar: <LiveBar />, axis: liveAxis, drawPoints, Measure, Rect, Point }
+
+/** Preserve the input index even when a missing value or zero has no wedge.
+ * Hosts own their accessible legend, selection state and centre annotation. */
+export function ringSlices(values: readonly (number | null)[], innerRatio = 0.72) {
+  const weights = values.map((v) => (v !== null && Number.isFinite(v) && v > 0 ? v : 0))
+  const total = weights.reduce((a, b) => a + b, 0)
+  const sector = arc()
+    .innerRadius(Math.max(0, Math.min(1, innerRatio)) * 100)
+    .outerRadius(100)
+  let sum = 0
+  const slices = weights.flatMap((weight, index) => {
+    if (!weight || !Number.isFinite(total)) return []
+    const startAngle = 2 * Math.PI * (sum / total)
+    sum += weight
+    const endAngle = 2 * Math.PI * (sum / total)
+    const d = sector({ startAngle, endAngle, innerRadius: 0, outerRadius: 100 })
+    return d ? [{ index, d }] : []
+  })
+  return { slices, total }
+}

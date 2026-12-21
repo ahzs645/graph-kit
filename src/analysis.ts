@@ -12,6 +12,8 @@ export type Trace = {
   band?: string
   dashed?: boolean
   marksOnly?: boolean
+  /** Omit from the artwork while keeping the observations in JSON and CSV. */
+  hidden?: boolean
   points: readonly Observation[]
 }
 export type Guide = { value: number; label: string; color?: string; dashed?: boolean; extendScale?: boolean }
@@ -131,6 +133,7 @@ export function readAnalysis(input: unknown): AnalysisFigure {
           if (pt.note !== undefined) out.note = label(pt.note)
           return out
         })
+        check(s.hidden === undefined || typeof s.hidden === 'boolean', 'invalid series visibility')
         check(s.marksOnly === undefined || typeof s.marksOnly === 'boolean', 'invalid point style')
         check(s.dashed === undefined || typeof s.dashed === 'boolean', 'invalid line style')
         return {
@@ -138,10 +141,15 @@ export function readAnalysis(input: unknown): AnalysisFigure {
           color: colour(s.color, i),
           points,
           ...(band ? { band } : {}),
+          ...(s.hidden ? { hidden: true } : {}),
           ...(s.marksOnly ? { marksOnly: true } : {}),
           ...(s.dashed ? { dashed: true } : {}),
         }
       })
+      check(
+        series.some((s) => !s.hidden),
+        'each panel needs a visible series',
+      )
       const panel: Panel = { label: label(p.label), unit: label(p.unit), series, ...optionalDomain(p) }
       if (p.references !== undefined) {
         panel.references = many(p.references, 16, 0).map((item) => {

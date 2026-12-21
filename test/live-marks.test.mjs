@@ -89,3 +89,41 @@ test('reference lines round trip on screen and in print, never as readings', () 
   assert.throws(() => readFigure(withGuide({ extendScale: 1 })))
   assert.throws(() => readFigure({ ...spec, legend: 0 }))
 })
+
+import { ringSlices } from '../dist/react/LiveMarks.js'
+test('ring selection maps to the original positive categories, including a full circle', () => {
+  const { slices, total } = ringSlices([0, null, 3, NaN, 7])
+  assert.equal(total, 10)
+  assert.deepEqual(
+    slices.map((s) => s.index),
+    [2, 4],
+  )
+  assert.equal(ringSlices([null, 0]).slices.length, 0)
+  assert.match(ringSlices([1]).slices[0].d, /A100,100/)
+})
+test('panel visibility filters the artwork and preserves raw observations for editing', () => {
+  const figure = (hidden) => ({
+    kind: 'panels',
+    version: 1,
+    options: { title: 'Flow' },
+    xLabel: 'Time',
+    panels: [
+      {
+        label: 'Estimates',
+        unit: 'L',
+        series: [
+          { name: 'Model', hidden: true, points: [{ x: 1, y: 55 }] },
+          { name: 'Measured', hidden, points: [{ x: 1, y: 7 }] },
+        ],
+      },
+    ],
+  })
+  const f = readFigure(figure(false))
+  assert.match(analysisCsv(f), /Model/)
+  assert.equal(f.panels[0].series[0].hidden, true)
+  assert.doesNotMatch(renderChartSvg(f), /Model/)
+  assert.match(printPages(f)[0].svg, /Measured/)
+  assert.doesNotMatch(printPages(f)[0].svg, /Model/)
+  assert.throws(() => readFigure(figure(true)), /visible series/)
+  assert.throws(() => readFigure(figure(1)), /visibility/)
+})

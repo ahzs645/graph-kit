@@ -226,3 +226,5 @@ to extend an automatic scale. Explicit domains win. Guides appear in
 previews, print and JSON while CSV contains only the supplied readings.
 Keep a separate report copy to edit marks, legends, grid, colours, axis and
 range labels, and references without changing live data.
+
+Use **Show in chart** to filter the visible series of a panel. At least one stays visible. The legend, automatic vertical scale, SVG and PDF follow this choice. The shared horizontal extent stays fixed. Hidden readings remain in the editable JSON and raw CSV, so this option cannot redact sensitive information. For interactive part-to-whole views, `ringSlices` returns SVG paths and original indices for positive values. The host supplies the legend and selection behavior.

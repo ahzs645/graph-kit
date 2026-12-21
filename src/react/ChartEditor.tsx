@@ -711,6 +711,20 @@ function AnalysisFields({ figure: f, change }: { figure: Exclude<Figure, XYChart
                   return (
                     <div className="gk-row" key={k}>
                       {input('Series name', s.name, (name) => update({ name }))}
+                      {p.series.length > 1 && (
+                        <label>
+                          <span>
+                            <input
+                              type="checkbox"
+                              aria-label={'Show ' + s.name}
+                              disabled={!s.hidden && !p.series.some((other, j) => j !== k && !other.hidden)}
+                              checked={!s.hidden}
+                              onChange={(e) => update({ hidden: !e.currentTarget.checked })}
+                            />{' '}
+                            Show in chart
+                          </span>
+                        </label>
+                      )}
                       <label>
                         Line colour
                         <input
