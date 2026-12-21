@@ -22,8 +22,9 @@ type Layout = ReturnType<typeof cartesianLayout>
 function Axes({ layout, options }: { layout: Layout; options: CartesianOptions }) {
   const { left, right, top, bottom, ticks, angle, labelsAt, at, step } = layout
   const { horizontal, labels, xTitle, height } = options
+  const rowStride = Math.ceil(13 / step)
   return (
-    <g fill="currentColor" fontSize={11}>
+    <g fill="currentColor" fontSize={11} fontWeight={500}>
       {!horizontal &&
         (options.verticalGrid ?? layout.paths.length > 0) &&
         labelsAt.map(({ anchor }, i) => (
@@ -59,9 +60,19 @@ function Axes({ layout, options }: { layout: Layout; options: CartesianOptions }
           </text>
         </g>
       ))}
+      {/* The plot edges are independent of the zero gridline on signed and fitted scales. */}
+      <g data-graphkit="axis-lines" fill="none" stroke="currentColor" shapeRendering="crispEdges">
+        <path d={`M${left},${top}V${bottom}H${right}`} />
+        {ticks.map(({ value, pos }) => (
+          <path key={value} d={horizontal ? `M${pos},${bottom}v4` : `M${left},${pos}h-3`} />
+        ))}
+        {horizontal
+          ? labels.map((_, i) => (i % rowStride ? null : <path key={i} d={`M${left},${at(i)}h-3`} />))
+          : labelsAt.map(({ anchor }, i) => <path key={i} d={`M${anchor},${bottom}v4`} />)}
+      </g>
       {horizontal
         ? labels.map((label, i) => {
-            if (i % Math.ceil(13 / step)) return null
+            if (i % rowStride) return null
             const room = left - 10
             const chunks = step >= 25 ? wrapCategory(label, room) : [label]
             const lines = chunks.length > 1 ? [chunks[0], chunks.slice(1).join(' ')] : chunks
@@ -287,7 +298,8 @@ function Interaction({
                   <span style={{ color: s.colors?.[active] ?? s.color }} aria-hidden>
                     ●{' '}
                   </span>
-                  {s.label} {finiteValue(v) ? formatValue(v, s) : '—'}
+                  {(options.series.length > 1 || s.label !== label) && `${s.label} `}
+                  {finiteValue(v) ? formatValue(v, s) : '—'}
                 </div>
               )
             })}
