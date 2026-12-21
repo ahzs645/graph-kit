@@ -11,6 +11,7 @@ export type Trace = {
   color?: string
   band?: string
   dashed?: boolean
+  marksOnly?: boolean
   points: readonly Observation[]
 }
 export type Panel = { label: string; unit: string; series: readonly Trace[]; domain?: Extent }
@@ -121,12 +122,14 @@ export function readAnalysis(input: unknown): AnalysisFigure {
           if (pt.note !== undefined) out.note = label(pt.note)
           return out
         })
+        check(s.marksOnly === undefined || typeof s.marksOnly === 'boolean', 'invalid point style')
         check(s.dashed === undefined || typeof s.dashed === 'boolean', 'invalid line style')
         return {
           name: label(s.name),
           color: colour(s.color, i),
           points,
           ...(band ? { band } : {}),
+          ...(s.marksOnly ? { marksOnly: true } : {}),
           ...(s.dashed ? { dashed: true } : {}),
         }
       })

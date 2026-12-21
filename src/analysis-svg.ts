@@ -47,7 +47,42 @@ export function traceRuns(points: readonly Observation[], band = false, maxGap =
 }
 
 export function analysisArtwork(input: unknown, font?: ReportFont) {
+  return paint(readAnalysis(input), font)
+}
+
+/** Paginate the validated model, never clipped SVG. Reuse the full population's
+ * domain on every sheet, including tiles containing only missing observations. */
+export function analysisPages(input: unknown, font?: ReportFont) {
   const a = readAnalysis(input)
+  type Item = typeof a
+  const pages: Item[] = []
+  let domain: Extent | undefined
+  if (a.kind === 'box') {
+    domain = limits(a.boxes.flatMap((b) => (b.summary ? [b.summary.min, b.summary.max] : [])))
+    for (let i = 0; i < a.boxes.length; i += 12) pages.push({ ...a, boxes: a.boxes.slice(i, i + 12) })
+  } else if (a.kind === 'matrix') {
+    domain = limits(a.cells.flat().filter((v): v is number => v !== null))
+    for (let i = 0; i < a.rows.length; i += 12)
+      for (let j = 0; j < a.columns.length; j += 8)
+        pages.push({
+          ...a,
+          rows: a.rows.slice(i, i + 12),
+          columns: a.columns.slice(j, j + 8),
+          cells: a.cells.slice(i, i + 12).map((row) => row.slice(j, j + 8)),
+        })
+  } else if (a.kind === 'panels') {
+    const x = limits(
+      a.panels.flatMap((p) => p.series.flatMap((s) => s.points.map((pt) => pt.x))),
+      a.domain,
+    )
+    for (const panel of a.panels) pages.push({ ...a, domain: x, panels: [panel] })
+  } else pages.push(a)
+  return pages.map((p, i) =>
+    paint(p, font, { domain, part: pages.length === 1 ? '' : '  (' + (i + 1) + '/' + pages.length + ')' }),
+  )
+}
+
+function paint(a: ReturnType<typeof readAnalysis>, font?: ReportFont, print?: { domain?: Extent; part: string }) {
   const plots: PlotArea[] = []
   const width = a.kind === 'matrix' ? Math.max(1060, 246 + a.columns.length * 84) : 1100
   const left = 106,
@@ -55,12 +90,12 @@ export function analysisArtwork(input: unknown, font?: ReportFont) {
   const parts: string[] = []
   function text(x: number, y: number, s: string, space: number, size = 15, anchor = 'start', color = ink) {
     if (!s.trim()) return
+    if (print) size = Math.max(18, size)
     if (font) {
       parts.push(outlinedLabel(font, s, size, x, y, color, space, false, anchor))
       return
     }
-    const fit =
-      s.length * size * 0.57 > space ? ' textLength="' + px(space) + '" lengthAdjust="spacingAndGlyphs"' : ''
+    const fit = s.length * size * 0.57 > space ? ' textLength="' + px(space) + '" lengthAdjust="spacingAndGlyphs"' : ''
     parts.push(
       `<text x="${px(x)}" y="${px(y)}" fill="${color}" font-size="${size}" text-anchor="${anchor}"${fit}>${escape(s)}</text>`,
     )
@@ -103,7 +138,7 @@ export function analysisArtwork(input: unknown, font?: ReportFont) {
       text(x, y + 21, label, Math.max(5, Math.min(room - 4, x * 2 - 8, (width - x) * 2 - 8)), 14, 'middle', muted)
     })
   }
-  text(36, 35, a.options.title, width - 72, 23)
+  text(36, 35, a.options.title + (print?.part ?? ''), width - 72, 23)
   let top = 61
   if (a.options.description) {
     text(36, top, a.options.description, width - 72, 15, 'start', muted)
@@ -147,9 +182,8 @@ export function analysisArtwork(input: unknown, font?: ReportFont) {
         if (s.band) {
           for (const run of traceRuns(s.points, true, a.maxGap)) {
             const bound = (i: number) => run.map((p) => pair(p, p.range![i]))
-            if (run.length === 1) {
-              const p = run[0]
-              line(x(p.x), y(p.range![0]), x(p.x), y(p.range![1]), s.color!, 3)
+            if (run.length === 1 || s.marksOnly) {
+              for (const p of run) line(x(p.x), y(p.range![0]), x(p.x), y(p.range![1]), s.color!, 3)
             } else
               parts.push(
                 `<polygon points="${[...bound(0), ...bound(1).reverse()].join(' ')}" fill="${s.color}" fill-opacity="0.18"/>`,
@@ -158,11 +192,11 @@ export function analysisArtwork(input: unknown, font?: ReportFont) {
         }
       for (const s of panel.series)
         for (const run of traceRuns(s.points, false, a.maxGap)) {
-          if (run.length > 1)
+          if (run.length > 1 && !s.marksOnly)
             parts.push(
               `<polyline points="${run.map((p) => pair(p, p.y!)).join(' ')}" stroke="${s.color}" stroke-width="2.2" fill="none"${s.dashed ? ' stroke-dasharray="7 5"' : ''}/>`,
             )
-          if ((run.length < 45 && !s.dashed) || run.length === 1)
+          if (s.marksOnly || (run.length < 45 && !s.dashed) || run.length === 1)
             for (const p of run) dot(x(p.x), y(p.y!), s.color!)
         }
       top = bottom + 57
@@ -181,13 +215,7 @@ export function analysisArtwork(input: unknown, font?: ReportFont) {
     }
     for (const b of a.bins) {
       const h = (b.count / high) * 300
-      rect(
-        position(b.from, d),
-        bottom - h,
-        Math.max(0.3, position(b.to, d) - position(b.from, d) - 1),
-        h,
-        b.color!,
-      )
+      rect(position(b.from, d), bottom - h, Math.max(0.3, position(b.to, d) - position(b.from, d) - 1), h, b.color!)
     }
     axis(d, bottom)
     top = bottom + 52
@@ -200,7 +228,7 @@ export function analysisArtwork(input: unknown, font?: ReportFont) {
   } else if (a.kind === 'box') {
     const l = 305,
       r = width - 100
-    const d = limits(a.boxes.flatMap((b) => (b.summary ? [b.summary.min, b.summary.max] : [])))
+    const d = print?.domain ?? limits(a.boxes.flatMap((b) => (b.summary ? [b.summary.min, b.summary.max] : [])))
     const x = (v: number) => position(v, d, l, r)
     text(36, top + 6, a.unit + ' · minimum, Q1, median, Q3, maximum', width - 72)
     top += 32
@@ -224,7 +252,7 @@ export function analysisArtwork(input: unknown, font?: ReportFont) {
     const l = 218,
       cell = (width - l - 28) / a.columns.length
     const vals = a.cells.flat().filter((n): n is number => n !== null)
-    const d = limits(vals)
+    const d = print?.domain ?? limits(vals)
     text(36, top + 6, a.unit + ' · darker cells indicate higher values · — missing', width - 72)
     top += 36
     a.columns.forEach((s, j) => text(l + (j + 0.5) * cell, top, s, cell - 10, 14, 'middle'))
