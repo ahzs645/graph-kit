@@ -1,4 +1,10 @@
 /** Portable, browser-independent report charts. */
+import { isAnalysisKind, readAnalysis, type AnalysisFigure } from './analysis.js'
+import { analysisArtwork } from './analysis-svg.js'
+export { readAnalysis, analysisRows, analysisCsv } from './analysis.js'
+export type { AnalysisFigure, Panels, Trace, Panel, Matrix, Boxes, Bins, Radar } from './analysis.js'
+export { analysisArtwork } from './analysis-svg.js'
+export { profileCursor } from './profile.js'
 import { record, type ReportFont } from './report-core.js'
 import { readDistribution, renderDistributionSvg, type DistributionChart } from './report-distribution.js'
 import { readXYChart, renderXYChartSvg, type XYChart } from './report-xy.js'
@@ -14,7 +20,13 @@ export function readChart(input: unknown): ReportChart {
   return record(input).kind === 'distribution' ? readDistribution(input) : readXYChart(input)
 }
 
+export type Figure = ReportChart | AnalysisFigure
+export function readFigure(input: unknown): Figure {
+  return isAnalysisKind(record(input).kind) ? readAnalysis(input) : readChart(input)
+}
+
 export function renderChartSvg(input: unknown, font?: ReportFont): string {
+  if (isAnalysisKind(record(input).kind)) return analysisArtwork(input, font).svg
   return record(input).kind === 'distribution' ? renderDistributionSvg(input, font) : renderXYChartSvg(input, font)
 }
 

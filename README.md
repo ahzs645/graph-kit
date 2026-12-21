@@ -163,3 +163,39 @@ ordered `xTicks` / `yTicks` such as `[{value: 2026, label: "FY26"}]`.
 SVG description and accessible preview. A line's `maxGap` breaks it where the
 distance between adjacent X measurements exceeds that value. Give time in
 milliseconds when using epoch timestamps.
+
+### Analysis figures
+
+Use `readFigure(json)` to validate any portable figure and `renderChartSvg(figure)`
+to draw it. For analysis figures use `analysisRows` or `analysisCsv` for the
+underlying table. The XY and distribution editor still uses `readChart`.
+Specialized figures keep their own data model and are edited in the source tool.
+
+```ts
+const figure = readAnalysis({
+  kind: 'panels', version: 1, options: { title: 'Daily water temperature' },
+  xLabel: 'Day', maxGap: 1,
+  panels: [{
+    label: 'Water temperature', unit: '°C',
+    series: [{ name: 'Daily mean', band: 'Minimum to maximum', points: [
+      { x: 1, y: 8, range: [6, 10] }, { x: 2, y: 9, range: [7, 11] },
+      { x: 3, y: null }, { x: 4, y: 7 }
+    ] }]
+  }]
+})
+const { svg, plots } = analysisArtwork(figure)
+const cursor = profileCursor([1, 2, 3, 4], plots[0])
+```
+
+Panels share an X axis and have independent Y scales. Supply increasing X
+coordinates and measured bounds in the same units as the series. A null
+observation, absent bounds or a gap over `maxGap` interrupts the corresponding
+trace or band. Use `cursor.at(svgX)` for a station index in SVG coordinates,
+`cursor.move(index, key)` for keyboard navigation and `cursor.position(x)` for
+a shared indicator. Keep application selection and map state in the host.
+
+Other kinds are `histogram` (contiguous bins with separate counts below, above
+and missing), `box` (five-number summaries with sample sizes), `matrix` (labelled
+rows and columns) and `radar` (normalized values and optional signed weights).
+Compute statistics and normalization in the producer. Use null for missing
+cells, summaries or radar values. See `test/analysis.test.mjs` for examples.
