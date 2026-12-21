@@ -1,4 +1,4 @@
-import { check, escape, frameOptions, label, number, px, readStyle, record, renderSeriesLine, reportLimits, seriesStyle } from './report-core.js'
+import { outlinedLabel, type ReportFont, check, escape, frameOptions, label, number, px, readStyle, record, renderSeriesLine, reportLimits, seriesStyle } from './report-core.js'
 import type { FrameOptions, Point, SeriesStyle } from './report-core.js'
 
 export interface DistributionSeries extends SeriesStyle {
@@ -128,7 +128,7 @@ function project(chart: DistributionChart) {
 }
 
 /** Standalone vector artwork with a positive logarithmic abscissa and zero-based ordinate. */
-export function renderDistributionSvg(input: unknown): string {
+export function renderDistributionSvg(input: unknown, face?: ReportFont): string {
   const chart = readDistribution(input)
   const o = chart.options
   const { curves, xTicks, ticks, ceiling, position } = project(chart)
@@ -161,6 +161,10 @@ export function renderDistributionSvg(input: unknown): string {
     parts.push(`<line x1="${px(a)}" y1="${px(b)}" x2="${px(c)}" y2="${px(d)}" stroke="${stroke}" stroke-width="${weight}"${extra}/>`)
   }
   function text(a: number, b: number, value: string, size: number, anchor = 'middle', fill = axis) {
+    if (face) {
+      parts.push(outlinedLabel(face, value, size, a, b, fill, Infinity, false, anchor))
+      return
+    }
     parts.push(`<text x="${px(a)}" y="${px(b)}" text-anchor="${anchor}" font-size="${size}" fill="${fill}">${escape(value)}</text>`)
   }
   if (o.title) text(w / 2, 18, o.title, 15, 'middle', ink)
@@ -181,7 +185,8 @@ export function renderDistributionSvg(input: unknown): string {
     text(left - 9, y(v) + tick * 0.31, String(Number(v.toPrecision(12))), tick, 'end')
   }
   if (o.xLabel) text((left + right) / 2, bottom + titleBaseline, o.xLabel, font)
-  if (o.yLabel) parts.push(`<text transform="translate(${px(left - offset)} ${px((top + bottom) / 2)}) rotate(-90)" text-anchor="middle" font-size="${font}" fill="${axis}">${escape(o.yLabel)}</text>`)
+  if (o.yLabel && face) parts.push(outlinedLabel(face, o.yLabel, font, left - offset, (top + bottom) / 2, axis, bottom - top, true))
+  else if (o.yLabel) parts.push(`<text transform="translate(${px(left - offset)} ${px((top + bottom) / 2)}) rotate(-90)" text-anchor="middle" font-size="${font}" fill="${axis}">${escape(o.yLabel)}</text>`)
   for (const c of curves) {
     const points = c.points.map(([a, b]): Point => [x(a), y(b)])
     if (points.length === 1) {
@@ -194,7 +199,8 @@ export function renderDistributionSvg(input: unknown): string {
     const a = side ? right + 16 + Math.floor(i / perColumn) * (reserve / columns) : left + (i % columns) * ((right - left) / columns)
     const b = side ? top + 8 + (i % perColumn) * 18 : bottom + 48 + growth + Math.floor(i / columns) * 18
     line(a, b, a + 22, b, color, 2, ' stroke-linecap="round"' + (dash ? ` stroke-dasharray="${dash}"` : ''))
-    parts.push(`<text x="${px(a + 28)}" y="${px(b + 4)}" fill="${ink}">${escape(name)}</text>`)
+    if (face) parts.push(outlinedLabel(face, name, 13, a + 28, b + 4, ink, (side ? reserve : right - left) / columns - 32, false, 'start'))
+    else parts.push(`<text x="${px(a + 28)}" y="${px(b + 4)}" fill="${ink}">${escape(name)}</text>`)
   })
   return parts.join('') + '</g></svg>'
 }

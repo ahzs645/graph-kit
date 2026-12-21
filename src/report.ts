@@ -1,10 +1,10 @@
 /** Portable, browser-independent report charts. */
-import { record } from './report-core.js'
+import { record, type ReportFont } from './report-core.js'
 import { readDistribution, renderDistributionSvg, type DistributionChart } from './report-distribution.js'
 import { readXYChart, renderXYChartSvg, type XYChart } from './report-xy.js'
 
 export { moveSeries, seriesStyle, reportColors, reportDashes, reportLimits, renderSeriesLine } from './report-core.js'
-export type { FrameOptions, PlotBox, Point, SeriesStyle } from './report-core.js'
+export type { FrameOptions, ReportFont, PlotBox, Point, SeriesStyle } from './report-core.js'
 export { readXYChart, type XYChart, type XYSeries } from './report-xy.js'
 export { distributionPoints, readDistribution, type DistributionChart, type DistributionSeries } from './report-distribution.js'
 export { pasteXYSeries, parseBinValues, chartCsv } from './report-data.js'
@@ -14,8 +14,8 @@ export function readChart(input: unknown): ReportChart {
   return record(input).kind === 'distribution' ? readDistribution(input) : readXYChart(input)
 }
 
-export function renderChartSvg(input: unknown): string {
-  return record(input).kind === 'distribution' ? renderDistributionSvg(input) : renderXYChartSvg(input)
+export function renderChartSvg(input: unknown, font?: ReportFont): string {
+  return record(input).kind === 'distribution' ? renderDistributionSvg(input, font) : renderXYChartSvg(input, font)
 }
 
 export function svgDataUrl(svg: string): string {
