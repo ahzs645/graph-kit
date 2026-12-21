@@ -211,8 +211,8 @@ Run `npm test` for model checks and deterministic SVG output comparisons. Examin
 ### Live charts in a host application
 
 Import `liveMarks` from `@ahzs645/graph-kit/react/LiveMarks` to draw projected
-data without taking ownership of the host's selections. For Recharts 3.8
-use `<Line shape={liveMarks.line} />` and `<Bar shape={liveMarks.bar} />`.
+data while the host keeps control of selection. Use the shared interactive
+plots below for new timelines, bands and scatter plots.
 The host supplies scales, tooltip content, gestures, grid and annotation
 layers. The shapes keep clipping, per-series opacity, signed dimensions and
 missing-value breaks. Use `drawPoints(ctx, projectedPoints, radius)` for
@@ -262,3 +262,20 @@ pass ordered finite `x` coordinates and `fitValues` to focus on the sampled
 extent. Missing values break the line. `domain` expands to include observations.
 Theme the readout with `--gk-tooltip-bg` and `--gk-tooltip-fg`. For an independent
 geometry consumer, import `cartesianLayout` from `@ahzs645/graph-kit/cartesian`.
+
+### Linked timelines and XY plots
+
+`interactive/Timeline` accepts sorted numeric rows, a series descriptor per field
+and the measured width and height. Pass `range` and `onRange` for a controlled
+window with drag, a full-series navigator and keyboard handles. A null range
+restores the full set. Supply `xAxis.time` for UTC calendar ticks and format
+the readout and navigator in the desired zone. Columns use `kind: 'bar'`,
+`colorFor` and hatched missing intervals. Set `axis: 'right'` on a series for
+a second scale. References can extend the automatic extent by explicit opt-in.
+Bands and gradients are presentation layers.
+
+For XY charts use `interactive/XY` (`LineBands` or `XYFrame`) with shared
+`domain`, `insets`, width and height. `interactive/Scatter` exports
+`ScatterLayer` for a high-DPI overlay with a coordinate index and original
+typed observations. The host controls zoom and owns its reset button.
+`interactive/geometry` contains the matching projection and zoom functions.
