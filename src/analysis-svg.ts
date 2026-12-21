@@ -151,34 +151,42 @@ function paint(a: ReturnType<typeof readAnalysis>, font?: ReportFont, print?: { 
     )
     for (const panel of a.panels) {
       text(36, top + 9, [panel.label, panel.unit].filter(Boolean).join(' · '), width - 72, 18)
-      const values = panel.series.flatMap((s) =>
-        s.points.flatMap((p) => (p.y === null ? [] : [p.y, ...(p.range ?? [])])),
+      // Keep the shared horizontal extent and labelled dates stable across toggles.
+      const visible = panel.series.filter((s) => !s.hidden)
+      const values = visible.flatMap((s) => s.points.flatMap((p) => (p.y === null ? [] : [p.y, ...(p.range ?? [])])))
+      // Explicit limits stay authoritative. Only opt-in guides may widen an automatic axis.
+      const refs = panel.references ?? []
+      const yd = limits(
+        [...values, ...refs.filter((r) => r.extendScale && !panel.domain).map((r) => r.value)],
+        panel.domain,
       )
-      const yd = limits(values, panel.domain)
-      top =
-        key(
-          panel.series.map((s) => ({
-            label: [s.name, s.band].filter(Boolean).join(' · '),
-            color: s.color!,
-            dashed: s.dashed,
-          })),
-          top + 34,
-        ) + 2
+      const guides = refs.filter((r) => r.value >= yd[0] && r.value <= yd[1])
+      const entries =
+        a.legend === false
+          ? []
+          : visible.map((s) => ({
+              label: [s.name, s.band].filter(Boolean).join(' · '),
+              color: s.color!,
+              dashed: s.dashed,
+            }))
+      for (const r of guides) entries.push({ label: r.label || fmt(r.value), color: r.color!, dashed: r.dashed })
+      top = entries.length ? key(entries, top + 34) + 2 : top + 30
       const bottom = top + (a.panels.length > 1 ? 164 : 288)
       plots.push({ left, right, top, bottom, domain })
       const x = (v: number) => position(v, domain),
         y = (v: number) => position(v, yd, bottom, top)
       for (const t of ticks(yd, 4)) {
-        line(left, y(t.value), right, y(t.value))
+        if (a.grid !== false) line(left, y(t.value), right, y(t.value))
         text(left - 10, y(t.value) + 5, t.label, left - 25, 14, 'end', muted)
       }
       if (yd[0] < 0 && yd[1] > 0) line(left, y(0), right, y(0), muted)
       axis(domain, bottom, left, right, a.ticks)
+      for (const guide of guides) line(left, y(guide.value), right, y(guide.value), guide.color!, 1.8, guide.dashed)
       if (a.marker != null && a.marker >= domain[0] && a.marker <= domain[1])
         line(x(a.marker), top, x(a.marker), bottom, ink, 1.5, true)
       if (!values.length) text((left + right) / 2, (top + bottom) / 2, 'No observations', 300, 16, 'middle', muted)
       const pair = (p: Observation, v: number) => px(x(p.x)) + ',' + px(y(v))
-      for (const s of panel.series)
+      for (const s of visible)
         if (s.band) {
           for (const run of traceRuns(s.points, true, a.maxGap)) {
             const bound = (i: number) => run.map((p) => pair(p, p.range![i]))
@@ -190,7 +198,7 @@ function paint(a: ReturnType<typeof readAnalysis>, font?: ReportFont, print?: { 
               )
           }
         }
-      for (const s of panel.series)
+      for (const s of visible)
         for (const run of traceRuns(s.points, false, a.maxGap)) {
           if (run.length > 1 && !s.marksOnly)
             parts.push(
