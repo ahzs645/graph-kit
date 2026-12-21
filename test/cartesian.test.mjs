@@ -13,6 +13,41 @@ const layout = (series, extra = {}) => cartesianLayout({ ...samples, series, ...
 const render = (series, extra = {}) =>
   renderToStaticMarkup(createElement(CartesianPlot, { ...samples, series, ...extra }))
 
+test('histogram bars scale from zero and keep empty bins available for inspection', () => {
+  const values = [154, 33, 22, 10, 5, 2, 0, 2, 0, 1]
+  const bars = [{ ...a, values }]
+  const opts = { labels: values.map((_, i) => String(i)), histogram: { domain: [4.1, 48.2] } }
+  const g = layout(bars, opts)
+  assert.deepEqual(
+    g.rects.map((r) => r.index),
+    [0, 1, 2, 3, 4, 5, 7, 9],
+  )
+  for (const r of g.rects) assert.ok(Math.abs((r.height / g.rects[0].height) * 154 - values[r.index]) < 1e-9)
+  for (let i = 0; i < values.length; i++) assert.equal(g.nearest(g.at(i)), i)
+  assert.equal(g.nearest(g.right), 9)
+  assert.equal(g.labelsAt[0].full, '4.1')
+  assert.equal(g.labelsAt.at(-1).full, '48.2')
+  assert.equal(render(bars, opts).match(/data-graphkit="bar"/g).length, 8)
+})
+
+test('histogram guides follow measured values between centres and ignore outside values', () => {
+  const bars = [{ ...a, values: [3, 0, 2, 1] }]
+  const histogram = {
+    domain: [10, 30],
+    markers: [
+      { value: 12, label: 'Station' },
+      { value: 9, label: 'Outside' },
+    ],
+  }
+  const g = layout(bars, { histogram })
+  assert.equal(g.binScale(12), g.left + (g.right - g.left) / 10)
+  const svg = render(bars, { histogram })
+  assert.equal(svg.match(/data-graphkit="histogram-marker"/g).length, 1)
+  assert.ok(svg.includes(`M${g.binScale(12)},${g.top}V${g.bottom}`))
+  assert.throws(() => layout(bars, { histogram: { domain: [2, 2] } }), /domain/)
+  assert.throws(() => layout([line], { histogram }), /vertical bar/)
+})
+
 test('solid left and bottom axes stay at the edges for signed, fitted and ranked charts', () => {
   for (const options of [{}, { horizontal: true }, { fitValues: true, ticks: [2, 4] }]) {
     const series = options.fitValues ? [{ ...line, values: [2, 3, 4, 5] }] : [a]
