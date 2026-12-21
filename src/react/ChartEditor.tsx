@@ -1,17 +1,20 @@
 import { useMemo, useState, type ReactNode } from 'react'
-import { categorySheet, chartTable, openXYChart, pasteMeasurements } from '../editor.js'
+import { categorySheet, chartTable, openFigure, openXYChart, pasteMeasurements } from '../editor.js'
 import {
+  analysisCsv,
+  analysisRows,
+  readFigure,
+  type Figure,
   chartCsv,
   moveSeries,
-  readXYChart,
   renderChartSvg,
   reportDashes,
   seriesStyle,
   svgDataUrl,
-  type ReportChart,
   type XYChart,
   type XYSeries,
 } from '../report.js'
+import { printPages, type WritePdf, type FigurePage } from '../print.js'
 import { rasterizeSvg } from '../report-browser.js'
 
 type Editable = { chart: XYChart; onChange: (chart: XYChart) => void }
@@ -49,9 +52,13 @@ function Button({ children, action, disabled }: { children: ReactNode; action: (
   )
 }
 
-export function ChartTable({ chart }: { chart: ReportChart }) {
+export function ChartTable({ chart }: { chart: Figure }) {
   const [page, setPage] = useState(0)
-  const { headers, rows } = useMemo(() => chartTable(chart), [chart])
+  const { headers, rows } = useMemo(() => {
+    if (chart.kind === 'xy' || chart.kind === 'distribution') return chartTable(chart)
+    const [columns, ...values] = analysisRows(chart)
+    return { headers: columns.map(String), rows: values }
+  }, [chart])
   if (!rows.length) return null
   const start = Math.min(page, Math.floor((rows.length - 1) / 50)) * 50
   return (
@@ -422,7 +429,7 @@ export function ChartSeriesFields({ chart, onChange, palette }: Editable & { pal
   )
 }
 
-export function OpenChart({ onChange }: Pick<Editable, 'onChange'>) {
+export function OpenChart({ onChange, onFigure }: Pick<Editable, 'onChange'> & { onFigure?: (chart: Figure) => void }) {
   const [error, setError] = useState('')
   return (
     <Surface>
@@ -437,7 +444,9 @@ export function OpenChart({ onChange }: Pick<Editable, 'onChange'>) {
             if (!file) return
             try {
               if (file.size > 5_000_000) throw Error('Choose a JSON file up to 5 MB.')
-              onChange(openXYChart(await file.text()))
+              const raw = await file.text()
+              if (onFigure) onFigure(openFigure(raw))
+              else onChange(openXYChart(raw))
               setError('')
             } catch (err) {
               setError(String(err))
@@ -450,7 +459,7 @@ export function OpenChart({ onChange }: Pick<Editable, 'onChange'>) {
   )
 }
 
-function Measurements({ chart, onChange }: Editable) {
+function Measurements({ chart, onChange, onFigure }: Editable & { onFigure: (chart: Figure) => void }) {
   const [target, choose] = useState('sheet')
   const [data, setData] = useState('')
   const [error, setError] = useState('')
@@ -465,7 +474,7 @@ function Measurements({ chart, onChange }: Editable) {
   }
   return (
     <>
-      <OpenChart onChange={onChange} />
+      <OpenChart onChange={onChange} onFigure={onFigure} />
       <div className="gk-row">
         <label>
           Paste from a spreadsheet
@@ -512,21 +521,25 @@ export function ChartEditor({
   palette,
   onApply,
   applyLabel = 'Apply chart',
+  writePdf,
+  pages = printPages,
 }: {
-  initial: XYChart
-  render?: (chart: XYChart) => string
+  initial: Figure
+  writePdf?: WritePdf
+  pages?: (figure: Figure) => FigurePage[]
+  render?: (chart: Figure) => string
   palette?: readonly string[]
   fileName?: string
-  onApply?: (chart: XYChart, svg: string) => Promise<void> | void
+  onApply?: (chart: Figure, svg: string) => Promise<void> | void
   applyLabel?: string
 }) {
   const [chart, setChart] = useState(initial)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const plot = useMemo(() => {
-    if (!chart.series.length) return { error: 'Paste measurements or open a chart file.' }
+    if (chart.kind === 'xy' && !chart.series.length) return { error: 'Paste measurements or open a chart file.' }
     try {
-      const spec = readXYChart(chart)
+      const spec = readFigure(chart)
       return { spec, svg: render(spec) }
     } catch (err) {
       return { error: String(err) }
@@ -544,15 +557,27 @@ export function ChartEditor({
     }
   }
   const { spec, svg } = plot
-  const edit = { chart, onChange: setChart }
+
   return (
     <Surface>
       <fieldset disabled={busy} style={{ minWidth: 0, border: 0, padding: 0, margin: 0 }}>
-        {svg && <img alt={chart.options.description || chart.options.title || 'Chart preview'} src={svgDataUrl(svg)} />}
+        {svg && (
+          <img
+            alt={
+              ('description' in chart.options && chart.options.description) || chart.options.title || 'Chart preview'
+            }
+            src={svgDataUrl(svg)}
+          />
+        )}
         {plot.error && <p role="status">{plot.error}</p>}
         <div className="gk-row">
           {spec && svg && (
             <>
+              {writePdf && (
+                <Button action={() => run(async () => download(fileName + '.pdf', await writePdf(pages(spec))))}>
+                  PDF
+                </Button>
+              )}
               {onApply && <Button action={() => run(() => onApply(spec, svg))}>{applyLabel}</Button>}
               <Button
                 action={() =>
@@ -583,7 +608,16 @@ export function ChartEditor({
               </Button>
               <Button
                 action={() =>
-                  download(fileName + '.csv', new Blob(['\ufeff' + chartCsv(spec)], { type: 'text/csv;charset=utf-8' }))
+                  download(
+                    fileName + '.csv',
+                    new Blob(
+                      [
+                        '\ufeff' +
+                          (spec.kind === 'xy' || spec.kind === 'distribution' ? chartCsv(spec) : analysisCsv(spec)),
+                      ],
+                      { type: 'text/csv;charset=utf-8' },
+                    ),
+                  )
                 }
               >
                 CSV
@@ -601,17 +635,138 @@ export function ChartEditor({
         </div>
         {error && <p role="alert">{error}</p>}
         {chart.source && <p>Source · {chart.source}</p>}
-        <details open={!initial.series.length}>
+        <details open={initial.kind === 'xy' && !initial.series.length}>
           <summary>Data and chart files</summary>
-          <Measurements {...edit} />
+          {chart.kind === 'xy' ? (
+            <Measurements chart={chart} onChange={setChart} onFigure={setChart} />
+          ) : (
+            <OpenChart onChange={setChart} onFigure={setChart} />
+          )}
         </details>
-        <ChartStyleFields {...edit} />
-        <details>
-          <summary>Series · {chart.series.length}</summary>
-          <ChartSeriesFields {...edit} palette={palette} />
-        </details>
+        {chart.kind === 'xy' ? (
+          <>
+            <ChartStyleFields chart={chart} onChange={setChart} />
+            <details>
+              <summary>Series · {chart.series.length}</summary>
+              <ChartSeriesFields chart={chart} onChange={setChart} palette={palette} />
+            </details>
+          </>
+        ) : (
+          <AnalysisFields figure={chart} change={setChart} />
+        )}
         {spec && <ChartTable chart={spec} />}
       </fieldset>
     </Surface>
+  )
+}
+
+/** Edit presentation separately from observations, ranges, counts and weights. */
+function AnalysisFields({ figure: f, change }: { figure: Exclude<Figure, XYChart>; change: (v: Figure) => void }) {
+  const input = (name: string, value: string | undefined, edit: (v: string) => void) => (
+    <label>
+      {name}
+      <input maxLength={200} value={value ?? ''} onChange={(e) => edit(e.currentTarget.value)} />
+    </label>
+  )
+  return (
+    <>
+      {input('Figure title', f.options.title, (title) => change({ ...f, options: { ...f.options, title } } as Figure))}
+      {f.kind !== 'distribution' &&
+        input('Accessible description', f.options.description, (description) =>
+          change({ ...f, options: { ...f.options, description } }),
+        )}
+      {'unit' in f && input('Units', f.unit, (unit) => change({ ...f, unit }))}
+      {f.kind === 'panels' && (
+        <>
+          {input('Horizontal axis', f.xLabel, (xLabel) => change({ ...f, xLabel }))}
+          {f.panels.map((p, i) => (
+            <details key={i}>
+              <summary>
+                Panel {i + 1} · {p.label}
+              </summary>
+              {input('Panel label', p.label, (label) =>
+                change({ ...f, panels: f.panels.map((v, j) => (i === j ? { ...v, label } : v)) }),
+              )}
+              {input('Panel units', p.unit, (unit) =>
+                change({ ...f, panels: f.panels.map((v, j) => (i === j ? { ...v, unit } : v)) }),
+              )}
+              {p.series.map((s, k) => (
+                <div className="gk-row" key={k}>
+                  {input('Series name', s.name, (name) =>
+                    change({
+                      ...f,
+                      panels: f.panels.map((v, j) =>
+                        i === j ? { ...v, series: v.series.map((z, l) => (k === l ? { ...z, name } : z)) } : v,
+                      ),
+                    }),
+                  )}
+                  <label>
+                    Line colour
+                    <input
+                      type="color"
+                      value={s.color}
+                      onChange={(e) => {
+                        const color = e.currentTarget.value
+                        change({
+                          ...f,
+                          panels: f.panels.map((v, j) =>
+                            i === j ? { ...v, series: v.series.map((z, l) => (k === l ? { ...z, color } : z)) } : v,
+                          ),
+                        })
+                      }}
+                    />
+                  </label>
+                </div>
+              ))}
+            </details>
+          ))}
+        </>
+      )}
+      {f.kind === 'radar' &&
+        f.axes.map((a, i) => (
+          <div key={i}>
+            {input('Axis ' + (i + 1), a.label, (label) =>
+              change({ ...f, axes: f.axes.map((v, j) => (i === j ? { ...v, label } : v)) }),
+            )}
+          </div>
+        ))}
+      {f.kind === 'matrix' && (
+        <details>
+          <summary>Column labels</summary>
+          {f.columns.map((s, i) => (
+            <div key={i}>
+              {input('Column ' + (i + 1), s, (label) =>
+                change({ ...f, columns: f.columns.map((v, j) => (i === j ? label : v)) }),
+              )}
+            </div>
+          ))}
+        </details>
+      )}
+      {f.kind === 'box' && (
+        <details>
+          <summary>Group labels</summary>
+          {f.boxes.map((b, i) => (
+            <div key={i}>
+              {input('Group ' + (i + 1), b.label, (label) =>
+                change({ ...f, boxes: f.boxes.map((v, j) => (i === j ? { ...v, label } : v)) }),
+              )}
+            </div>
+          ))}
+        </details>
+      )}
+      {f.kind === 'histogram' && (
+        <label>
+          Bar colour
+          <input
+            type="color"
+            value={f.bins[0]?.color}
+            onChange={(e) => {
+              const color = e.currentTarget.value
+              change({ ...f, bins: f.bins.map((b) => ({ ...b, color })) })
+            }}
+          />
+        </label>
+      )}
+    </>
   )
 }

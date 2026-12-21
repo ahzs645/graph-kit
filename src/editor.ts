@@ -1,5 +1,6 @@
 import {
   readXYChart,
+  readFigure,
   type XYChart,
   type ReportChart,
   type Point,
@@ -8,6 +9,14 @@ import {
   pasteXYSeries,
 } from './report.js'
 import { check, record } from './report-core.js'
+
+/** Named assets and raw files take the same allowlisted validation path. */
+export function openFigure(text: string) {
+  check(text.length <= 5_000_000, 'chart file too large')
+  const value = record(JSON.parse(text))
+  check(value.renderer === undefined || value.renderer === 'graph-kit', 'unknown renderer')
+  return readFigure(value.renderer === 'graph-kit' ? value.source : value)
+}
 
 /** Accept a raw specification or a Document Kit named chart asset. Never load URLs or SVG. */
 export function openXYChart(text: string): XYChart {
