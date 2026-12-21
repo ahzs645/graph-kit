@@ -13,6 +13,18 @@ const layout = (series, extra = {}) => cartesianLayout({ ...samples, series, ...
 const render = (series, extra = {}) =>
   renderToStaticMarkup(createElement(CartesianPlot, { ...samples, series, ...extra }))
 
+test('solid left and bottom axes stay at the edges for signed, fitted and ranked charts', () => {
+  for (const options of [{}, { horizontal: true }, { fitValues: true, ticks: [2, 4] }]) {
+    const series = options.fitValues ? [{ ...line, values: [2, 3, 4, 5] }] : [a]
+    const g = layout(series, options)
+    const axes = render(series, options).match(/<g data-graphkit="axis-lines".*?<\/g>/)?.[0]
+    assert.ok(axes?.includes(`d="M${g.left},${g.top}V${g.bottom}H${g.right}"`))
+    assert.doesNotMatch(axes, /stroke-dasharray|stroke-opacity/)
+    const categories = options.horizontal ? samples.labels.length : g.labelsAt.length
+    assert.equal(axes.match(/<path /g).length, 1 + g.ticks.length + categories)
+  }
+})
+
 test('grouped bars retain slots, indices and per-row paints across missing and zero values', () => {
   const g = layout([a, b])
   assert.deepEqual(
