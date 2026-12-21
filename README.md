@@ -228,3 +228,37 @@ Keep a separate report copy to edit marks, legends, grid, colours, axis and
 range labels, and references without changing live data.
 
 Use **Show in chart** to filter the visible series of a panel. At least one stays visible. The legend, automatic vertical scale, SVG and PDF follow this choice. The shared horizontal extent stays fixed. Hidden readings remain in the editable JSON and raw CSV, so this option cannot redact sensitive information. For interactive part-to-whole views, `ringSlices` returns SVG paths and original indices for positive values. The host supplies the legend and selection behavior.
+
+### Interactive category charts and numeric profiles
+
+Use `CartesianPlot` for a single value axis, including grouped, stacked or
+ranked bars, targets over bars, and sampled profiles. Pass the host's measured
+width and height in pixels. The optional legend uses 34 pixels of that height.
+
+```tsx
+import { CartesianPlot } from '@ahzs645/graph-kit/react/CartesianPlot'
+
+<CartesianPlot
+  label="Annual harvest"
+  width={480} height={240}
+  labels={['2023', '2024', '2025']}
+  series={[
+    {id: 'actual', kind: 'bar', label: 'Harvest', color: '#0f766e', values: [12, null, 9]},
+    {id: 'goal', kind: 'line', label: 'Target', color: '#b45309', values: [10, 11, 12], dashed: true},
+  ]}
+  formatValue={n => n + ' m³'}
+/>
+```
+
+Row indices drive inspection, `selectedIndex` and `onSelect`. Duplicate labels
+retain separate positions. Use arrows or Home/End to inspect, Enter or Space to
+select, and Escape to dismiss. Pass `onVisibilityChange` and update each series'
+`hidden` flag to control visibility from the host, including which rows and
+series go into an editable report. The plot never changes the source arrays.
+
+Use `stacked` for separate positive and negative stacks, `horizontal` for ranked
+bars, and `colors` on a bar series for per-row highlights. For numeric lines,
+pass ordered finite `x` coordinates and `fitValues` to focus on the sampled
+extent. Missing values break the line. `domain` expands to include observations.
+Theme the readout with `--gk-tooltip-bg` and `--gk-tooltip-fg`. For an independent
+geometry consumer, import `cartesianLayout` from `@ahzs645/graph-kit/cartesian`.
