@@ -71,7 +71,7 @@ export function chartCsv(chart: XYChart | DistributionChart, columns: { low?: st
   const lines: string[] = []
   if (chart.kind === 'xy') {
     lines.push(csvRow('Series', chart.options.xLabel || 'X', chart.options.yLabel || 'Y'))
-    for (const s of chart.series) for (const [x, y] of s.points) lines.push(csvRow(s.name, x, y))
+    for (const s of chart.series) for (const [x, y] of s.points) lines.push(csvRow(s.name, chart.options.categories?.[x] ?? x, y))
   } else {
     const { low = 'Low', high = 'High', value = 'Value' } = columns
     const first = chart.series[0]

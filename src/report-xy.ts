@@ -1,4 +1,4 @@
-import { check, escape, frameOptions, label, number, px, readStyle, record, renderSeriesLine, reportLimits, seriesStyle } from './report-core.js'
+import { outlinedLabel, type ReportFont, check, escape, frameOptions, label, number, px, readStyle, record, renderSeriesLine, reportLimits, seriesStyle } from './report-core.js'
 import type { FrameOptions, Point, SeriesStyle } from './report-core.js'
 
 export interface XYSeries extends SeriesStyle { points: Point[] }
@@ -7,7 +7,14 @@ export interface XYChart {
   version: 1
   source?: string
   series: XYSeries[]
-  options: FrameOptions & { view: 'line' | 'scatter' | 'bar'; yMin?: number }
+  options: FrameOptions & {
+    view: 'line' | 'scatter' | 'bar'
+    yMin?: number
+    categories?: string[]
+    dataLabels?: boolean
+    yStep?: number
+    yFormat?: 'percent' | 'currency' | 'number'
+  }
 }
 
 /** Read untrusted JSON into a fresh spec. A bad measurement rejects the entire series and chart. */
@@ -22,6 +29,26 @@ function parseChart(input: unknown) {
   const { view } = raw
   check(view === 'line' || view === 'scatter' || view === 'bar', 'unknown view')
   const options: XYChart['options'] = { ...frameOptions(raw), view }
+  if (raw.categories !== undefined) {
+    check(view === 'bar' && Array.isArray(raw.categories) && raw.categories.length > 0 && raw.categories.length <= 64,
+      'categories require 1 to 64 bar labels')
+    options.categories = raw.categories.map(label)
+    check(options.categories.every(v => v.trim()) && new Set(options.categories).size === options.categories.length,
+      'categories must be nonempty and unique')
+    check(options.xMin === undefined && options.xMax === undefined, 'categories define the horizontal range')
+  }
+  if (raw.dataLabels !== undefined) {
+    check(view === 'bar' && typeof raw.dataLabels === 'boolean', 'data labels require bars')
+    options.dataLabels = raw.dataLabels
+  }
+  if (raw.yStep !== undefined) {
+    check(number(raw.yStep) && raw.yStep > 0, 'invalid yStep')
+    options.yStep = raw.yStep
+  }
+  if (raw.yFormat !== undefined) {
+    check(raw.yFormat === 'number' || raw.yFormat === 'percent' || raw.yFormat === 'currency', 'invalid yFormat')
+    options.yFormat = raw.yFormat
+  }
   if (raw.yMin !== undefined) {
     check(number(raw.yMin), 'invalid yMin')
     options.yMin = raw.yMin
@@ -33,6 +60,7 @@ function parseChart(input: unknown) {
     check(Array.isArray(s.points) && s.points.length > 0 && (count += s.points.length) <= reportLimits.points, 'missing or too many points')
     const points = s.points.map((p, j): Point => {
       check(Array.isArray(p) && p.length === 2 && number(p[0]) && number(p[1]), 'invalid point ' + (j + 1) + ' in series ' + (i + 1))
+      if (options.categories) check(Number.isInteger(p[0]) && p[0] >= 0 && p[0] < options.categories.length, 'invalid category index')
       return [p[0], p[1]]
     })
     return { ...readStyle(s), points }
@@ -59,6 +87,7 @@ function ranges({ series, options: o }: XYChart) {
       high = Math.max(high, y)
     }
   }
+  if (o.categories) o.categories.forEach((_, i) => xs.add(i))
   const sorted = [...xs].sort((a, b) => a - b)
   let gap = Infinity
   for (let i = 1; i < sorted.length; i++) gap = Math.min(gap, sorted[i] - sorted[i - 1])
@@ -72,11 +101,12 @@ function ranges({ series, options: o }: XYChart) {
   }
   const [x0, x1] = axis(sorted[0] - pad, sorted.at(-1)! + pad, o.xMin, o.xMax)
   const [y0, y1] = axis(o.view === 'bar' ? Math.min(0, low) : low, o.view === 'bar' ? Math.max(0, high) : high, o.yMin, o.yMax)
+  if (o.yStep !== undefined) check((y1 - y0) / o.yStep <= 100 && y0 + o.yStep > y0, 'too many ticks')
   return { x0, x1, y0, y1, gap, visible, sorted }
 }
 
 /** Draw a versioned report specification as a standalone SVG for preview or rasterization. */
-export function renderXYChartSvg(input: unknown): string {
+export function renderXYChartSvg(input: unknown, face?: ReportFont): string {
   const { spec: chart, domain } = parseChart(input)
   const { options: o, series } = chart
   const { x0, x1, y0, y1, gap, visible, sorted } = domain
@@ -88,11 +118,14 @@ export function renderXYChartSvg(input: unknown): string {
   const colWidth = Math.min(side ? w * 0.36 : w - 24, 52 + longest * 7)
   const cols = side ? 1 : Math.min(visible.length, Math.max(1, Math.floor((w - 24) / colWidth)))
   const rows = o.legend === 'none' ? 0 : Math.ceil(visible.length / cols)
-  const top = o.title ? 42 : 20
+  const format = (v: number) => o.yFormat === 'percent' ? v + '%' : o.yFormat === 'currency'
+    ? v.toLocaleString('en-CA', { style: 'currency', currency: 'CAD' }) : String(v)
+  const top = (o.title ? 42 : 20) + (o.dataLabels ? tick : 0)
   const bottom = Math.max(o.height - 36 - font - tick, top + 65)
   const left = Math.min(w / 3, 34 + tick * 3 + font)
   const right = w - 26 - (side ? colWidth : 0)
   const h = Math.max(o.height, side ? rows * 21 + top + 16 : bottom + 36 + font + tick + rows * 21)
+  if (o.categories) check((right - left) / o.categories.length >= 12, 'chart too narrow for categories')
   const x = (v: number) => left + (v - x0) / (x1 - x0) * (right - left)
   const y = (v: number) => bottom - (v - y0) / (y1 - y0) * (bottom - top)
   const box = { top, right, bottom, left }
@@ -102,6 +135,10 @@ export function renderXYChartSvg(input: unknown): string {
     `<rect width="100%" height="100%" fill="#ffffff"/><g fill="${ink}" font-family="Arial,sans-serif" text-anchor="middle">`,
   ]
   function text(cx: number, cy: number, value: string, size: number, space: number, rotate = false) {
+    if (face) {
+      svg.push(outlinedLabel(face, value, size, cx, cy, ink, space, rotate))
+      return
+    }
     const fit = value.length * size * 0.6 > space ? ` textLength="${px(space)}" lengthAdjust="spacingAndGlyphs"` : ''
     svg.push(`<text transform="translate(${px(cx)} ${px(cy)})${rotate ? ' rotate(-90)' : ''}" font-size="${size}"${fit}>${escape(value)}</text>`)
   }
@@ -113,7 +150,9 @@ export function renderXYChartSvg(input: unknown): string {
     const steps = Math.max(1, Math.min(6, Math.floor(horizontal ? (right - left) / (tick * 5) : (bottom - top) / (tick * 1.8))))
     // Label bar centres when the readings fit without collisions.
     const centres = horizontal && o.view === 'bar' ? sorted.filter(v => v >= lo && v <= hi) : []
-    const values = centres.length && (centres.length === 1 || gap / (hi - lo) * (right - left) >= 52)
+    const values = !horizontal && o.yStep
+      ? Array.from({ length: Math.floor((hi - lo) / o.yStep + 1e-9) + 1 }, (_, i) => lo + i * o.yStep!)
+      : horizontal && o.categories ? centres : centres.length && (centres.length === 1 || gap / (hi - lo) * (right - left) >= 52)
       ? centres
       : Array.from({ length: steps + 1 }, (_, i) => lo + (hi - lo) * (i / steps))
     let precision = 5
@@ -123,11 +162,12 @@ export function renderXYChartSvg(input: unknown): string {
       if (horizontal) {
         const cx = px(x(v))
         if (o.grid) svg.push(`<line x1="${cx}" x2="${cx}" y1="${top}" y2="${bottom}" stroke="#dddddd"/>`)
-        text(x(v), bottom + tick + 6, label, tick, Math.min(48, (right - left) / steps - 4))
+        const slot = (right - left) / (o.categories?.length ?? steps)
+        text(x(v), bottom + tick + 6, o.categories?.[v] ?? label, tick, o.categories ? slot - 4 : Math.min(48, slot - 4))
       } else {
         const cy = px(y(v))
         if (o.grid) svg.push(`<line x1="${left}" x2="${right}" y1="${cy}" y2="${cy}" stroke="#dddddd"/>`)
-        text((left + font + 3) / 2, y(v) + tick / 3, label, tick, left - font - 12)
+        text((left + font + 3) / 2, y(v) + tick / 3, format(Number(label)), tick, left - font - 12)
       }
     }
   }
@@ -151,6 +191,10 @@ export function renderXYChartSvg(input: unknown): string {
         if (r <= l) continue
         const base = clampY(0), end = clampY(b)
         svg.push(`<rect x="${l}" y="${Math.min(base, end)}" width="${r - l}" height="${Math.abs(base - end)}" fill="${color}"/>`)
+        if (o.dataLabels && b >= y0 && b <= y1) {
+          const cy = b < 0 && end + tick + 4 < bottom ? end + tick + 4 : end - 6
+          text((l + r) / 2, cy, format(b), tick, r - l)
+        }
         marks++
       }
     } else {

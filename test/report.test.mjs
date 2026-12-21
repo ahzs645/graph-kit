@@ -35,3 +35,30 @@ test('no arbitrary styling, truncated series, unknown formats or empty charts', 
   for (const patch of [{ hidden: true }, { points: [[1, NaN]] }, { points: Array(50001).fill([2,3]) }, { color: 'url(x)' }, { dash: '" onload="x' }])
     assert.throws(() => readChart({ ...spec, series: [{ ...spec.series[0], ...patch }] }))
 })
+
+const bars = {
+  kind:'xy', version:1, options:{ view:'bar', legend:'none', width:800, height:300,
+    yMin:0, yMax:100, yStep:25, yFormat:'percent', categories:['Jan','Feb & Mar'], dataLabels:true },
+  series:[{ name:'Share', points:[[0,12.5],[1,87.5]] }]
+}
+test('categorical bars keep ordered labels, units and original CSV values', async () => {
+  const { chartCsv } = await import('../dist/report.js')
+  const spec = readChart(bars)
+  assert.deepEqual(spec,bars)
+  const svg = renderChartSvg(spec)
+  assert.match(svg, />Feb &amp; Mar</)
+  assert.match(svg, />87.5%</)
+  assert.match(svg, />75%</)
+  assert.match(chartCsv(spec), /Share,Feb & Mar,87.5/)
+  assert.match(renderChartSvg({...bars,options:{...bars.options,yFormat:'currency'}}), /\$12\.50/)
+})
+test('a trusted font can outline every label without injecting its text', () => {
+  const svg = renderChartSvg(bars, { measure: text => text.length * 10, outline: () => 'M0 0h6v6z' })
+  assert.doesNotMatch(svg, /<text/)
+  assert.match(svg, /aria-label="Feb &amp; Mar"/)
+  assert.equal(svg.match(/aria-label=/g).length, 9)
+})
+test('rejects missing category positions, duplicate labels and runaway tick counts', () => {
+  for(const patch of [{categories:['only']},{categories:['x','x']},{categories:['','B']},{view:'line'},{yStep:0},{yStep:0.0001}])
+    assert.throws(() => readChart({...bars,options:{...bars.options,...patch}}))
+})

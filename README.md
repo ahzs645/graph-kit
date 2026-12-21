@@ -120,3 +120,15 @@ const { document } = await renderRecipeWithCharts(compiledRecipe, { plot }, diag
 ```
 
 Document Kit retains the SVG alongside its PNG fallback. A worker without a canvas can use a previously rendered image in the recipe's `cachedImage` field. Refresh that image when editing the spec. The [Document Kit diagrams guide](https://github.com/ahzs645/document-kit/blob/main/docs/diagrams.md) covers the recipe syntax.
+
+### Branded report figures
+
+For grouped bars, set `options.categories` to the ordered labels and use zero-based category indices for X.
+A missing point stays absent. CSV output uses the original category and numeric value. Set `dataLabels: true`
+for bar values, `yStep` for a regular tick interval measured from the axis minimum, and `yFormat` to
+`percent` (percentage points, 25 means 25%) or `currency` (CAD). Supply enough width for the labels.
+
+The optional second argument of `renderChartSvg` is a trusted font provider with
+`measure(text, size)` and `outline(text, size, x, y)` returning advance width and SVG path data.
+It embeds labels as paths with accessible names, including distribution labels. A host can use its
+own fonts in the same standalone graphic in browsers, Word, PDFs, and fontless PNG renderers.

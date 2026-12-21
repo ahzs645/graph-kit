@@ -131,3 +131,23 @@ export function renderSeriesLine(points: Point[], box: PlotBox, stroke: string, 
   }
   return commands.length ? `<path d="${commands.join(' ')}" fill="none" stroke="${stroke}" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"${dash ? ` stroke-dasharray="${dash}"` : ''}/>` : ''
 }
+
+/** Optional trusted host functions, never deserialized from chart JSON. */
+export interface ReportFont {
+  measure(value: string, size: number): number
+  outline(value: string, size: number, x: number, y: number): string
+}
+
+/** Fit and outline with the same font. The PNG fallback then needs no system fonts. */
+export function outlinedLabel(font: ReportFont, value: string, size: number, x: number, y: number,
+  fill: string, space = Infinity, rotate = false, anchor = 'middle'): string {
+  if (!value.trim()) return ''
+  const width = font.measure(value, size)
+  check(Number.isFinite(width) && width > 0 && space > 0, 'invalid label dimensions')
+  const scale = Math.min(1, space / width)
+  const d = font.outline(value, size, anchor === 'end' ? -width : anchor === 'middle' ? -width / 2 : 0, 0)
+  check(d.trim(), 'font produced empty artwork')
+  const transform = 'translate(' + px(x) + ' ' + px(y) + ')' + (rotate ? ' rotate(-90)' : '') +
+    (scale < 1 ? ' scale(' + scale + ' 1)' : '')
+  return '<path transform="' + transform + '" fill="' + color(fill) + '" aria-label="' + escape(value) + '" d="' + escape(d) + '"/>'
+}
