@@ -132,3 +132,70 @@ The optional second argument of `renderChartSvg` is a trusted font provider with
 `measure(text, size)` and `outline(text, size, x, y)` returning advance width and SVG path data.
 It embeds labels as paths with accessible names, including distribution labels. A host can use its
 own fonts in the same standalone graphic in browsers, Word, PDFs, and fontless PNG renderers.
+
+### Shared chart editor
+
+The optional React entry point works with React 18 and 19. The host supplies a
+dialog and controls what it saves. Editing a copy leaves the input untouched.
+
+```tsx
+import { ChartEditor } from '@ahzs645/graph-kit/react/ChartEditor'
+import { blankChart } from '@ahzs645/graph-kit/editor'
+
+<ChartEditor initial={blankChart()} onApply={(chart, svg) => save(chart, svg)} />
+```
+
+For existing dialogs use the controlled `ChartStyleFields` and `ChartSeriesFields`
+with `chart` and `onChange`. `OpenChart` accepts a version 1 XY chart or a
+`{renderer: "graph-kit", source: chart}` asset. `ChartTable` exposes the original
+values of visible series in a paginated HTML table, including distribution bins.
+CSV and JSON include hidden series. Use the host's `render` and `palette` props
+for branded output. A new data sheet uses tab-separated column headings with
+categories in column one. Empty cells stay missing.
+
+For bars, set `horizontal` to place labels down the left and `stacked` to
+accumulate positive and negative values separately. X remains the category or
+position and Y the value in either orientation. Labels in narrow stacked segments
+are omitted when they cannot fit. On numeric axes choose `xStep` / `yStep` or
+ordered `xTicks` / `yTicks` such as `[{value: 2026, label: "FY26"}]`.
+`annotations` draws up to 16 reference lines, e.g.
+`[{axis: "y", value: 25, label: "Target"}]`. Set `description` for the
+SVG description and accessible preview. A line's `maxGap` breaks it where the
+distance between adjacent X measurements exceeds that value. Give time in
+milliseconds when using epoch timestamps.
+
+### Analysis figures
+
+Use `readFigure(json)` to validate any portable figure and `renderChartSvg(figure)`
+to draw it. For analysis figures use `analysisRows` or `analysisCsv` for the
+underlying table. The XY and distribution editor still uses `readChart`.
+Specialized figures keep their own data model and are edited in the source tool.
+
+```ts
+const figure = readAnalysis({
+  kind: 'panels', version: 1, options: { title: 'Daily water temperature' },
+  xLabel: 'Day', maxGap: 1,
+  panels: [{
+    label: 'Water temperature', unit: '°C',
+    series: [{ name: 'Daily mean', band: 'Minimum to maximum', points: [
+      { x: 1, y: 8, range: [6, 10] }, { x: 2, y: 9, range: [7, 11] },
+      { x: 3, y: null }, { x: 4, y: 7 }
+    ] }]
+  }]
+})
+const { svg, plots } = analysisArtwork(figure)
+const cursor = profileCursor([1, 2, 3, 4], plots[0])
+```
+
+Panels share an X axis and have independent Y scales. Supply increasing X
+coordinates and measured bounds in the same units as the series. A null
+observation, absent bounds or a gap over `maxGap` interrupts the corresponding
+trace or band. Use `cursor.at(svgX)` for a station index in SVG coordinates,
+`cursor.move(index, key)` for keyboard navigation and `cursor.position(x)` for
+a shared indicator. Keep application selection and map state in the host.
+
+Other kinds are `histogram` (contiguous bins with separate counts below, above
+and missing), `box` (five-number summaries with sample sizes), `matrix` (labelled
+rows and columns) and `radar` (normalized values and optional signed weights).
+Compute statistics and normalization in the producer. Use null for missing
+cells, summaries or radar values. See `test/analysis.test.mjs` for examples.

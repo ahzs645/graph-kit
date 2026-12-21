@@ -59,10 +59,11 @@ export function parseBinValues(input: string, expected: number, limit: number = 
   return edges ? { values, edges } : { values }
 }
 
-function csvRow(...cells: (string | number)[]) {
+export function csvRow(...cells: (string | number)[]) {
   return cells.map(value => {
-    const s = String(value)
-    return /[",\r\n]/.test(s) ? '"' + s.replaceAll('"', '""') + '"' : s
+    // Text may be pasted from an external workbook. Numeric measurements keep their signs.
+    const s = typeof value === 'string' && /^\s*[=+@-]/.test(value) ? "'" + value : String(value)
+    return /[",\r\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s
   }).join(',')
 }
 

@@ -1,11 +1,17 @@
 /** Portable, browser-independent report charts. */
+import { isAnalysisKind, readAnalysis, type AnalysisFigure } from './analysis.js'
+import { analysisArtwork } from './analysis-svg.js'
+export { readAnalysis, analysisRows, analysisCsv } from './analysis.js'
+export type { AnalysisFigure, Panels, Trace, Panel, Matrix, Boxes, Bins, Radar } from './analysis.js'
+export { analysisArtwork } from './analysis-svg.js'
+export { profileCursor } from './profile.js'
 import { record, type ReportFont } from './report-core.js'
 import { readDistribution, renderDistributionSvg, type DistributionChart } from './report-distribution.js'
 import { readXYChart, renderXYChartSvg, type XYChart } from './report-xy.js'
 
 export { moveSeries, seriesStyle, reportColors, reportDashes, reportLimits, renderSeriesLine } from './report-core.js'
 export type { FrameOptions, ReportFont, PlotBox, Point, SeriesStyle } from './report-core.js'
-export { readXYChart, type XYChart, type XYSeries } from './report-xy.js'
+export { readXYChart, type XYChart, type XYSeries, type AxisLabel, type ChartAnnotation } from './report-xy.js'
 export { distributionPoints, readDistribution, type DistributionChart, type DistributionSeries } from './report-distribution.js'
 export { pasteXYSeries, parseBinValues, chartCsv } from './report-data.js'
 export type ReportChart = XYChart | DistributionChart
@@ -14,7 +20,13 @@ export function readChart(input: unknown): ReportChart {
   return record(input).kind === 'distribution' ? readDistribution(input) : readXYChart(input)
 }
 
+export type Figure = ReportChart | AnalysisFigure
+export function readFigure(input: unknown): Figure {
+  return isAnalysisKind(record(input).kind) ? readAnalysis(input) : readChart(input)
+}
+
 export function renderChartSvg(input: unknown, font?: ReportFont): string {
+  if (isAnalysisKind(record(input).kind)) return analysisArtwork(input, font).svg
   return record(input).kind === 'distribution' ? renderDistributionSvg(input, font) : renderXYChartSvg(input, font)
 }
 

@@ -1,6 +1,8 @@
 import { outlinedLabel, type ReportFont, check, escape, frameOptions, label, number, px, readStyle, record, renderSeriesLine, reportLimits, seriesStyle } from './report-core.js'
 import type { FrameOptions, Point, SeriesStyle } from './report-core.js'
 
+export type AxisLabel = { value: number; label: string }
+export type ChartAnnotation = AxisLabel & { axis: 'x' | 'y' }
 export interface XYSeries extends SeriesStyle { points: Point[] }
 export interface XYChart {
   kind: 'xy'
@@ -12,6 +14,15 @@ export interface XYChart {
     yMin?: number
     categories?: string[]
     dataLabels?: boolean
+    description?: string
+    stacked?: boolean
+    horizontal?: boolean
+    xTicks?: AxisLabel[]
+    yTicks?: AxisLabel[]
+    xStep?: number
+    /** Leave gaps in time series instead of connecting across missing samples. */
+    maxGap?: number
+    annotations?: ChartAnnotation[]
     yStep?: number
     yFormat?: 'percent' | 'currency' | 'number'
   }
@@ -41,9 +52,41 @@ function parseChart(input: unknown) {
     check(view === 'bar' && typeof raw.dataLabels === 'boolean', 'data labels require bars')
     options.dataLabels = raw.dataLabels
   }
-  if (raw.yStep !== undefined) {
-    check(number(raw.yStep) && raw.yStep > 0, 'invalid yStep')
-    options.yStep = raw.yStep
+  if (raw.description !== undefined) options.description = label(raw.description)
+  for (const key of ['horizontal', 'stacked'] as const) {
+    if (raw[key] === undefined) continue
+    check(view === 'bar' && typeof raw[key] === 'boolean', key + ' requires bars')
+    options[key] = raw[key]
+  }
+  for (const key of ['xStep', 'yStep', 'maxGap'] as const) {
+    const value = raw[key]
+    if (value === undefined) continue
+    check(number(value) && value > 0, 'invalid ' + key)
+    options[key] = value
+  }
+  check(!options.maxGap || view === 'line', 'maxGap requires lines')
+  const labelledValue = (entry: unknown): AxisLabel => {
+    const { value, label: text } = record(entry)
+    check(number(value) && label(text).trim(), 'expected a value and label')
+    return { value, label: label(text) }
+  }
+  for (const key of ['xTicks', 'yTicks'] as const) {
+    const ticks = raw[key]
+    if (ticks === undefined) continue
+    check(Array.isArray(ticks) && ticks.length > 0 && ticks.length <= 101, 'invalid tick count')
+    const parsed = ticks.map(labelledValue)
+    check(parsed.every((t, i) => !i || t.value > parsed[i - 1].value), 'ticks must be strictly increasing')
+    options[key] = parsed
+  }
+  check(!(options.categories && (options.xStep || options.xTicks)), 'categories define tick labels')
+  check(!(options.xStep && options.xTicks || options.yStep && options.yTicks), 'choose a tick interval or custom labels')
+  if (raw.annotations !== undefined) {
+    check(Array.isArray(raw.annotations) && raw.annotations.length <= 16, 'invalid annotations')
+    options.annotations = raw.annotations.map(entry => {
+      const { axis } = record(entry)
+      check(axis === 'x' || axis === 'y', 'invalid annotation axis')
+      return { axis, ...labelledValue(entry) }
+    })
   }
   if (raw.yFormat !== undefined) {
     check(raw.yFormat === 'number' || raw.yFormat === 'percent' || raw.yFormat === 'currency', 'invalid yFormat')
@@ -74,17 +117,27 @@ function ranges({ series, options: o }: XYChart) {
   const visible = series.filter(s => !s.hidden)
   check(visible.length, 'show at least one series')
   const xs = new Set<number>()
+  // Accumulate each side of zero separately, by coordinate rather than point order.
+  const totals = [new Map<number, number>(), new Map<number, number>()]
+  const starts = new Map<Point, number>()
   let low = Infinity, high = -Infinity
   for (const s of visible) {
     const seen = new Set<number>()
-    for (const [x, y] of s.points) {
+    for (const point of s.points) {
+      const [x, y] = point
+      const stack = totals[y < 0 ? 0 : 1]
+      const start = o.stacked ? stack.get(x) ?? 0 : 0
+      if (o.stacked) {
+        starts.set(point, start)
+        stack.set(x, start + y)
+      }
       if (o.view === 'bar') {
         check(!seen.has(x), 'bar positions must be unique within each series')
         seen.add(x)
       }
       xs.add(x)
-      low = Math.min(low, y)
-      high = Math.max(high, y)
+      low = Math.min(low, start + y)
+      high = Math.max(high, start + y)
     }
   }
   if (o.categories) o.categories.forEach((_, i) => xs.add(i))
@@ -99,17 +152,18 @@ function ranges({ series, options: o }: XYChart) {
     check(to > from && to - from > 1e-100, 'axis maximum must exceed minimum')
     return [from, to]
   }
-  const [x0, x1] = axis(sorted[0] - pad, sorted.at(-1)! + pad, o.xMin, o.xMax)
+  const [x0, x1] = axis(sorted[0] - pad, sorted[sorted.length - 1] + pad, o.xMin, o.xMax)
   const [y0, y1] = axis(o.view === 'bar' ? Math.min(0, low) : low, o.view === 'bar' ? Math.max(0, high) : high, o.yMin, o.yMax)
+  if (o.xStep !== undefined) check((x1 - x0) / o.xStep <= 100 && x0 + o.xStep > x0, 'too many ticks')
   if (o.yStep !== undefined) check((y1 - y0) / o.yStep <= 100 && y0 + o.yStep > y0, 'too many ticks')
-  return { x0, x1, y0, y1, gap, visible, sorted }
+  return { x0, x1, y0, y1, gap, visible, sorted, starts }
 }
 
 /** Draw a versioned report specification as a standalone SVG for preview or rasterization. */
 export function renderXYChartSvg(input: unknown, face?: ReportFont): string {
   const { spec: chart, domain } = parseChart(input)
   const { options: o, series } = chart
-  const { x0, x1, y0, y1, gap, visible, sorted } = domain
+  const { x0, x1, y0, y1, gap, visible, sorted, starts } = domain
   const { width: w } = o
   const ink = o.axisColor ?? '#000000'
   const tick = o.tickLabelSize ?? 14, font = o.axisTitleSize ?? 16
@@ -120,18 +174,25 @@ export function renderXYChartSvg(input: unknown, face?: ReportFont): string {
   const rows = o.legend === 'none' ? 0 : Math.ceil(visible.length / cols)
   const format = (v: number) => o.yFormat === 'percent' ? v + '%' : o.yFormat === 'currency'
     ? v.toLocaleString('en-CA', { style: 'currency', currency: 'CAD' }) : String(v)
+  const flip = !!o.horizontal
   const top = (o.title ? 42 : 20) + (o.dataLabels ? tick : 0)
-  const bottom = Math.max(o.height - 36 - font - tick, top + 65)
-  const left = Math.min(w / 3, 34 + tick * 3 + font)
-  const right = w - 26 - (side ? colWidth : 0)
+  const bottom = Math.max(o.height - 36 - font - tick, top + 65, flip ? top + sorted.length * (tick + 6) : 0)
+  check(bottom <= 2200, 'too many horizontal bars')
+  const left = Math.min(w / 3, 34 + tick * (flip ? 9 : 3) + font)
+  const tickRoom = (flip ? o.yTicks : o.xTicks) ? Math.min(80, w * 0.14) : 26
+  const right = w - tickRoom - (side ? colWidth : 0)
   const h = Math.max(o.height, side ? rows * 21 + top + 16 : bottom + 36 + font + tick + rows * 21)
-  if (o.categories) check((right - left) / o.categories.length >= 12, 'chart too narrow for categories')
+  check(right - left >= 50, 'increase the width or move the legend')
+  if (!flip && o.categories) check((right - left) / o.categories.length >= 12, 'chart too narrow for categories')
   const x = (v: number) => left + (v - x0) / (x1 - x0) * (right - left)
   const y = (v: number) => bottom - (v - y0) / (y1 - y0) * (bottom - top)
+  const category = flip ? (v: number) => top + (v - x0) / (x1 - x0) * (bottom - top) : x
+  const amount = flip ? (v: number) => left + (v - y0) / (y1 - y0) * (right - left) : y
   const box = { top, right, bottom, left }
   const svg = [
     `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}" role="img">`,
     `<title>${escape(o.title || [o.yLabel, o.xLabel].filter(Boolean).join(' vs ') || visible[0].name)}</title>`,
+    o.description ? `<desc>${escape(o.description)}</desc>` : '',
     `<rect width="100%" height="100%" fill="#ffffff"/><g fill="${ink}" font-family="Arial,sans-serif" text-anchor="middle">`,
   ]
   function text(cx: number, cy: number, value: string, size: number, space: number, rotate = false) {
@@ -143,57 +204,85 @@ export function renderXYChartSvg(input: unknown, face?: ReportFont): string {
     svg.push(`<text transform="translate(${px(cx)} ${px(cy)})${rotate ? ' rotate(-90)' : ''}" font-size="${size}"${fit}>${escape(value)}</text>`)
   }
   if (o.title) text(w / 2, 24, o.title, 18, w - 24)
-  if (o.xLabel) text((left + right) / 2, bottom + tick + font + 15, o.xLabel, font, right - left)
-  if (o.yLabel) text(font + 2, (top + bottom) / 2, o.yLabel, font, bottom - top, true)
-  for (const horizontal of [true, false]) {
-    const [lo, hi] = horizontal ? [x0, x1] : [y0, y1]
+  const [across, down] = flip ? [o.yLabel, o.xLabel] : [o.xLabel, o.yLabel]
+  if (across) text((left + right) / 2, bottom + tick + font + 15, across, font, right - left)
+  if (down) text(font + 2, (top + bottom) / 2, down, font, bottom - top, true)
+  function rule(isX: boolean, v: number, style: string) {
+    const at = px(isX ? category(v) : amount(v))
+    svg.push(isX !== flip
+      ? `<line x1="${at}" x2="${at}" y1="${top}" y2="${bottom}" ${style}/>`
+      : `<line x1="${left}" x2="${right}" y1="${at}" y2="${at}" ${style}/>`)
+  }
+  for (const isX of [true, false]) {
+    const horizontal = isX !== flip
+    const [lo, hi] = isX ? [x0, x1] : [y0, y1]
     const steps = Math.max(1, Math.min(6, Math.floor(horizontal ? (right - left) / (tick * 5) : (bottom - top) / (tick * 1.8))))
-    // Label bar centres when the readings fit without collisions.
-    const centres = horizontal && o.view === 'bar' ? sorted.filter(v => v >= lo && v <= hi) : []
-    const values = !horizontal && o.yStep
-      ? Array.from({ length: Math.floor((hi - lo) / o.yStep + 1e-9) + 1 }, (_, i) => lo + i * o.yStep!)
-      : horizontal && o.categories ? centres : centres.length && (centres.length === 1 || gap / (hi - lo) * (right - left) >= 52)
-      ? centres
-      : Array.from({ length: steps + 1 }, (_, i) => lo + (hi - lo) * (i / steps))
+    const centres = isX && o.view === 'bar' ? sorted.filter(v => v >= lo && v <= hi) : []
+    const interval = isX ? o.xStep : o.yStep
+    const custom = (isX ? o.xTicks : o.yTicks)?.filter(t => t.value >= lo && t.value <= hi)
+    const values = custom ? custom.map(t => t.value)
+      : interval ? Array.from({ length: Math.floor((hi - lo) / interval + 1e-9) + 1 }, (_, i) => lo + i * interval)
+      : centres.length && (o.categories || flip || centres.length === 1 || gap / (hi - lo) * (right - left) >= 52)
+      ? centres : Array.from({ length: steps + 1 }, (_, i) => lo + (hi - lo) * (i / steps))
     let precision = 5
     while (precision < 17 && new Set(values.map(v => v.toPrecision(precision))).size !== values.length) precision++
-    for (const v of values) {
-      const label = String(Number(v.toPrecision(precision)))
+    values.forEach((v, i) => {
+      const n = Number(v.toPrecision(precision))
+      const title = custom?.[i].label ?? (isX ? o.categories?.[v] ?? String(n) : format(n))
+      if (o.grid) rule(isX, v, 'stroke="#dddddd"')
+      const at = isX ? category(v) : amount(v)
       if (horizontal) {
-        const cx = px(x(v))
-        if (o.grid) svg.push(`<line x1="${cx}" x2="${cx}" y1="${top}" y2="${bottom}" stroke="#dddddd"/>`)
-        const slot = (right - left) / (o.categories?.length ?? steps)
-        text(x(v), bottom + tick + 6, o.categories?.[v] ?? label, tick, o.categories ? slot - 4 : Math.min(48, slot - 4))
-      } else {
-        const cy = px(y(v))
-        if (o.grid) svg.push(`<line x1="${left}" x2="${right}" y1="${cy}" y2="${cy}" stroke="#dddddd"/>`)
-        text((left + font + 3) / 2, y(v) + tick / 3, format(Number(label)), tick, left - font - 12)
-      }
-    }
+        const slot = (right - left) / Math.max(1, values.length - (isX && o.categories ? 0 : 1))
+        const room = Math.max(4, Math.min(slot - 4, at * 2 - 4, (w - at) * 2 - 4))
+        text(at, bottom + tick + 6, title, tick, custom || isX && o.categories ? room : Math.min(48, room))
+      } else text((left + font + 3) / 2, at + tick / 3, title, tick, left - font - 12)
+    })
   }
   svg.push(`<path d="M${left} ${top}V${bottom}H${right}" stroke="${ink}" fill="none"/>`)
-  if (o.view === 'bar' && y0 < 0 && y1 > 0)
-    svg.push(`<line x1="${left}" x2="${right}" y1="${px(y(0))}" y2="${px(y(0))}" stroke="${ink}"/>`)
-  const clampY = (v: number) => Math.max(top, Math.min(bottom, y(v)))
-  const bar = Math.min(70, 0.8 * gap / (x1 - x0) * (right - left)) / visible.length
+  if (o.view === 'bar' && y0 < 0 && y1 > 0) rule(false, 0, `stroke="${ink}"`)
+  const group = o.stacked ? 1 : visible.length
+  const bar = Math.min(70, 0.8 * gap / (x1 - x0) * (flip ? bottom - top : right - left)) / group
   let marks = 0
   visible.forEach((s, i) => {
     const slot = series.indexOf(s)
     const { color, dash } = seriesStyle(s, slot)
     const points = s.points.map(([a, b]): Point => [x(a), y(b)])
     if (o.view === 'line' && points.length > 1) {
-      const path = renderSeriesLine(points, box, color, dash)
-      if (path) { svg.push(path); marks++ }
+      let start = 0
+      for (let j = 1; j <= points.length; j++) {
+        if (j < points.length && (!o.maxGap || Math.abs(s.points[j][0] - s.points[j - 1][0]) <= o.maxGap)) continue
+        const path = renderSeriesLine(points.slice(start, j), box, color, dash)
+        if (path) { svg.push(path); marks++ }
+        else if (j === start + 1) {
+          const [cx, cy] = points[start]
+          if (cx >= left && cx <= right && cy >= top && cy <= bottom) {
+            svg.push(`<circle cx="${px(cx)}" cy="${px(cy)}" r="3" fill="${color}"/>`)
+            marks++
+          }
+        }
+        start = j
+      }
     } else if (o.view === 'bar') {
-      for (const [a, b] of s.points) {
-        const start = x(a) + (i - visible.length / 2) * bar
-        const l = Math.max(left, start), r = Math.min(right, start + bar)
-        if (r <= l) continue
-        const base = clampY(0), end = clampY(b)
-        svg.push(`<rect x="${l}" y="${Math.min(base, end)}" width="${r - l}" height="${Math.abs(base - end)}" fill="${color}"/>`)
-        if (o.dataLabels && b >= y0 && b <= y1) {
-          const cy = b < 0 && end + tick + 4 < bottom ? end + tick + 4 : end - 6
-          text((l + r) / 2, cy, format(b), tick, r - l)
+      for (const point of s.points) {
+        const [a, b] = point
+        const start = category(a) + ((o.stacked ? 0 : i) - group / 2) * bar
+        const l = Math.max(flip ? top : left, start), r = Math.min(flip ? bottom : right, start + bar)
+        const origin = starts.get(point) ?? 0, total = origin + b
+        if (r <= l || Math.max(origin, total) < y0 || Math.min(origin, total) > y1) continue
+        const bound = (v: number) => amount(Math.max(y0, Math.min(y1, v)))
+        const base = bound(origin), end = bound(total)
+        const near = Math.min(base, end), span = Math.abs(base - end)
+        const [bx, by, bw, bh] = flip ? [near, l, span, r - l] : [l, near, r - l, span]
+        svg.push(`<rect x="${bx}" y="${by}" width="${bw}" height="${bh}" fill="${color}"/>`)
+        if (o.dataLabels && total >= y0 && total <= y1) {
+          const mid = (l + r) / 2
+          if (o.stacked || flip) {
+            if (bw >= 12 && bh >= tick + 3) {
+              const space = Math.min(bw, Math.max(18, format(b).length * tick * .65 + 6))
+              svg.push(`<rect x="${bx + (bw-space)/2}" y="${by + (bh-tick)/2 - 1}" width="${space}" height="${tick+2}" fill="white"/>`)
+              text(bx + bw/2, by + bh/2 + tick/3, format(b), tick, space - 4)
+            }
+          } else text(mid, b < 0 && end + tick + 4 < bottom ? end + tick + 4 : end - 6, format(b), tick, r - l)
         }
         marks++
       }
@@ -211,6 +300,17 @@ export function renderXYChartSvg(input: unknown, face?: ReportFont): string {
     svg.push(`<line x1="${lx}" x2="${lx + 22}" y1="${ly}" y2="${ly}" stroke="${color}" stroke-width="3"${style}/>`)
     text(lx + 26 + Math.min(colWidth - 34, s.name.length * 7) / 2, ly + 4, s.name, 12, colWidth - 34)
   })
+  for (const note of o.annotations ?? []) {
+    const isX = note.axis === 'x'
+    const at = isX ? category(note.value) : amount(note.value)
+    if (isX ? note.value < x0 || note.value > x1 : note.value < y0 || note.value > y1) continue
+    rule(isX, note.value, `stroke="${ink}" stroke-dasharray="4 3"`)
+    const room = Math.min(right - left, Math.max(40, note.label.length * tick * .65 + 8))
+    const cx = isX !== flip ? Math.max(left + room/2, Math.min(right - room/2, at)) : right - room/2
+    const cy = isX !== flip ? top + tick : Math.max(top + tick, at - 5)
+    svg.push(`<rect x="${cx-room/2}" y="${cy-tick}" width="${room}" height="${tick+3}" fill="white"/>`)
+    text(cx, cy, note.label, tick, room - 4)
+  }
   check(marks, 'no measurements inside the selected range')
   return svg.join('') + '</g></svg>'
 }
