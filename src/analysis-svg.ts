@@ -217,7 +217,7 @@ function paint(a: ReturnType<typeof readAnalysis>, font?: ReportFont, print?: { 
               for (const p of run) line(x(p.x), y(p.range![0]), x(p.x), y(p.range![1]), s.color!, 3)
             } else
               parts.push(
-                `<polygon points="${[...bound(0), ...bound(1).reverse()].join(' ')}" fill="${s.color}" fill-opacity="0.18"/>`,
+                `<polygon points="${[...bound(0), ...bound(1).reverse()].join(' ')}" fill="${s.color}" fill-opacity="${s.bandOnly ? 0.3 : 0.18}"/>`,
               )
           }
         }
@@ -240,6 +240,7 @@ function paint(a: ReturnType<typeof readAnalysis>, font?: ReportFont, print?: { 
       }
       if (graded) line(left, gradeAxis, right, gradeAxis, muted)
       for (const s of visible) {
+        if (s.bandOnly) continue
         const found = traceRuns(s.points, false, a.maxGap)
         for (const run of found) {
           if (run.length > 1 && !s.marksOnly)

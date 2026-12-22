@@ -80,12 +80,22 @@ test('the saved figure keeps the layers, names and rules of the page', () => {
   assert.equal(figure.panels[0].series.length, 3, 'one series per name, none for the unnamed layer')
   assert.equal(earth.area, true)
   assert.deepEqual(envelope.points[0].range, [34, 40])
+  assert.equal(envelope.bandOnly, true, 'a shade draws no line through itself')
+  assert.equal(earth.bandOnly, undefined)
   assert.equal(trees.color, '#4d7c0f')
   assert.equal(trees.marksOnly, true)
   const { svg } = analysisArtwork(figure)
   assert.match(svg, />Tightest</)
   assert.match(svg, />Limit</)
   assert.match(analysisCsv(figure), /Trees,50,25,13,25,crown to ground/)
+})
+test('an empty shade stays out of the key, and unknown ground does not break the figure', () => {
+  const flat = [0, 1].map((x) => ({ x, y: 4, to: 4 }))
+  const none = [0, 1].map((x) => ({ x, y: null }))
+  const { series } = readAnalysis(
+    sectionFigure({ ...spec, rules: [], layers: [{ kind: 'area', name: 'Fill', color: '#000000', points: flat }, { kind: 'line', name: 'Ground', color: '#000000', points: none }] }),
+  ).panels[0]
+  assert.deepEqual(series.map((s) => s.name), ['Ground'])
 })
 test('a chart with stops is a slider, and without them a picture', () => {
   const props = { label: 'Section', layers: spec.layers, x: [0, 100], y: [0, 50], height: 120, width: 300 }

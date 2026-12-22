@@ -1,7 +1,7 @@
 /** Ground, lines, bands, stems and returns on one pair of axes. The same layers draw the page, a canvas
  * and the saved figure, so the three cannot drift apart. No React, DOM or D3. */
 import type { AxisLabel } from './report-xy.js'
-import type { Guide, Observation, Panels, Trace } from './analysis.js'
+import type { Guide, Panels, Trace } from './analysis.js'
 
 export type Span = readonly [number, number]
 export interface LayerPoint {
@@ -318,28 +318,36 @@ export function sectionFigure({ title, xLabel, unit, description, layers, rules 
     if (!name) continue
     const ink = hex(print, color)
     const spanned = points.some((p) => known(p.to))
-    const known_ = points.filter((p) => Number.isFinite(p.x)).sort((a, b) => a.x - b.x)
-    if (!known_.some((p) => known(p.y))) continue
-    const style: Partial<Trace> = {
-      ...(ink ? { color: ink } : {}),
+    const ordered = points.filter((p) => Number.isFinite(p.x)).sort((a, b) => a.x - b.x)
+    // Leave a shade out of the key where it has no extent, such as the fill of a road all in cut.
+    const seen = spanned
+      ? ordered.some((p) => known(p.y) && known(p.to) && Math.abs(p.y - p.to) > 1e-9)
+      : ordered.some((p) => known(p.y))
+    if (!seen && kind !== 'line') continue
+    const same = series.get(name)
+    const lined = kind === 'line' || (same !== undefined && !same.bandOnly && !same.area)
+    const trace: Trace = {
+      ...same,
+      name,
+      ...(kind === 'line' || !same ? (ink ? { color: ink } : {}) : {}),
       ...(dash ? { dashed: true } : {}),
       ...(kind === 'area' && !spanned ? { area: true } : {}),
       ...(kind === 'dots' || kind === 'stems' || kind === 'trees' ? { marksOnly: true } : {}),
       ...(spanned ? { band: span ?? 'range' } : {}),
+      points:
+        same && !spanned
+          ? same.points
+          : ordered.map((p) => ({
+              x: p.x,
+              y: known(p.y) ? p.y : null,
+              ...(known(p.y) && known(p.to)
+                ? { range: [Math.min(p.y, p.to), Math.max(p.y, p.to)] as const }
+                : {}),
+            })),
     }
-    const observations: Observation[] = known_.map((p) => ({
-      x: p.x,
-      y: known(p.y) ? p.y : null,
-      ...(known(p.y) && known(p.to) ? { range: [Math.min(p.y, p.to), Math.max(p.y, p.to)] as const } : {}),
-    }))
-    const same = series.get(name)
-    // A line and its own shading are one series: the line's ink and points win.
-    series.set(
-      name,
-      same
-        ? { ...style, ...same, ...(kind === 'line' ? { color: ink ?? same.color } : {}) }
-        : { name, points: observations, ...style },
-    )
+    if (kind === 'area' && spanned && !lined) trace.bandOnly = true
+    else if (lined) delete trace.bandOnly
+    series.set(name, trace)
   }
   const guides: Guide[] = rules.flatMap((r) =>
     known(r.y) ? [{ value: r.y, label: r.label ?? '', color: hex(r.print, r.color) ?? '#b45309', dashed: !!r.dash }] : [],
