@@ -1,4 +1,12 @@
-import { useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react'
+import {
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type KeyboardEvent,
+  type PointerEvent,
+  type RefObject,
+} from 'react'
 
 /** Keep this file free of other GraphKit modules and D3. Native apps bundle it alone for a web view. */
 
@@ -190,6 +198,23 @@ function useEased(line: readonly Spot[], on: boolean) {
   return frame?.to === line ? frame.line : line
 }
 
+/** The width given, or the element's own as the page lays it out. */
+export function useHostWidth(host: RefObject<HTMLElement | null>, given?: number) {
+  const [measured, setMeasured] = useState(320)
+  useLayoutEffect(() => {
+    const element = host.current
+    if (given !== undefined || !element || typeof ResizeObserver === 'undefined') return
+    const measure = () => {
+      if (element.clientWidth) setMeasured(element.clientWidth)
+    }
+    measure()
+    const observer = new ResizeObserver(measure)
+    observer.observe(element)
+    return () => observer.disconnect()
+  }, [given, host])
+  return given ?? measured
+}
+
 const NONE: readonly Spot[] = []
 
 /** One measured quantity along a route or a recording, with a cursor that reads it. */
@@ -215,20 +240,8 @@ export function ProfilePlot({
   onCursor,
 }: ProfilePlotProps) {
   const host = useRef<HTMLDivElement>(null)
-  const [measured, setMeasured] = useState(320)
-  const width = given ?? measured
+  const width = useHostWidth(host, given)
   const [cursor, setCursor] = useState<number | null>(null)
-  useLayoutEffect(() => {
-    const element = host.current
-    if (given !== undefined || !element || typeof ResizeObserver === 'undefined') return
-    const measure = () => {
-      if (element.clientWidth) setMeasured(element.clientWidth)
-    }
-    measure()
-    const observer = new ResizeObserver(measure)
-    observer.observe(element)
-    return () => observer.disconnect()
-  }, [given])
   const low = domain?.[0],
     high = domain?.[1]
   const layout = useMemo(

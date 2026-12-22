@@ -200,6 +200,13 @@ function paint(a: ReturnType<typeof readAnalysis>, font?: ReportFont, print?: { 
       for (const guide of guides) line(left, y(guide.value), right, y(guide.value), guide.color!, 1.8, guide.dashed)
       if (a.marker != null && a.marker >= domain[0] && a.marker <= domain[1])
         line(x(a.marker), top, x(a.marker), bottom, ink, 1.5, true)
+      for (const m of a.markers ?? []) {
+        if (m.value < domain[0] || m.value > domain[1]) continue
+        const at = x(m.value),
+          late = at > (left + right) / 2
+        line(at, top, at, bottom, muted, 1.5, true)
+        text(at + (late ? -7 : 7), top + 15, m.label, (late ? at - left : right - at) - 14, 14, late ? 'end' : 'start', muted)
+      }
       if (!values.length) text((left + right) / 2, (top + bottom) / 2, 'No observations', 300, 16, 'middle', muted)
       const pair = (p: Observation, v: number) => px(x(p.x)) + ',' + px(y(v))
       for (const s of visible)

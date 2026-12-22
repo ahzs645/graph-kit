@@ -42,6 +42,8 @@ export type Panels = Metadata & {
   ticks?: readonly AxisLabel[]
   domain?: Extent
   marker?: number
+  /** Labelled vertical lines through every panel. */
+  markers?: readonly AxisLabel[]
   maxGap?: number
 }
 export type Bins = Metadata & {
@@ -197,6 +199,7 @@ export function readAnalysis(input: unknown): AnalysisFigure {
       out.ticks = ticks
     }
     if (data.marker !== undefined) out.marker = finite(data.marker)
+    if (data.markers !== undefined) out.markers = many(data.markers, 16, 0).map(position)
     if (data.maxGap !== undefined) {
       out.maxGap = finite(data.maxGap)
       check(out.maxGap > 0, 'gap must be positive')

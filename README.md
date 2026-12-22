@@ -76,6 +76,31 @@ Order the points by X. A null height leaves a gap, and two points at one X end o
 
 A saved figure takes the same style. Set `area`, `ends` or `grades` on a series of a `panels` figure, or tick them in the chart editor.
 
+### Sections
+
+`SectionPlot` draws several measured things on one pair of axes: ground, lines, bands, stems, trees and scan returns. Describe the layers once. The page, a canvas and the saved figure all draw from them.
+
+```tsx
+import { SectionPlot } from '@ahzs645/graph-kit/react/SectionPlot'
+import { drawLayers, sectionFigure, type Layer } from '@ahzs645/graph-kit/section'
+
+const layers: Layer[] = [
+  { kind: 'area', name: 'Ground', color: '#7c7360', points: ground },
+  { kind: 'area', name: 'Envelope', span: '6 m below the wire', color: '#ff5a4d', opacity: 0.14, points: envelope },
+  { kind: 'line', name: 'Wire', color: '#fff6de', print: '#b45309', points: wire },
+  { kind: 'dots', name: 'Returns', color: '#7fc4ff', points: returns },
+]
+<SectionPlot label="Span 2" layers={layers} x={[0, 120]} y={[600, 660]} height={190} stops={stations} describe={read} />
+const figure = sectionFigure({ title: 'Span 2', xLabel: 'Along the span (m)', unit: 'm', layers })
+```
+
+- `to` on a point sets the other end of an area or stem. Without it they reach the foot of the plot. Null is a gap.
+- `name` puts a layer in the saved figure, and layers sharing a name are one series. `print` is its colour on paper.
+- `rules` are labelled lines at one X or Y. `zones` shade a range. `xAxis`, `yAxis` and `ink` set ticks, titles and colours.
+- `stops` gives the chart a cursor for the pointer and the arrow keys. `onSelect` answers a click or Enter.
+- `drawLayers` paints the same layers on a canvas for a scan the reader zooms. `differenceAreas` splits cut from fill.
+- `SectionLayers`, `SectionAxes` and `PatternZones` are the parts, for an editor with handles of its own.
+
 ## Portable report charts
 
 `@ahzs645/graph-kit/report` is a standalone TypeScript module for saved figures. It works in a worker, browser or Node process. It has no React or DOM imports.
