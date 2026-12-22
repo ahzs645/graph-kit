@@ -2,8 +2,9 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
-import { differenceAreas, drawLayers, layerExtent, layerParts, sectionFigure, sectionFrame } from '../dist/section.js'
+import { differenceAreas, drawLayers, frameTicks, layerExtent, layerParts, roundTicks, sectionFigure, sectionFrame, valueAt, wrapFrame } from '../dist/section.js'
 import { SectionPlot } from '../dist/react/SectionPlot.js'
+import { besidePoint, placeLabels } from '../dist/labels.js'
 import { analysisArtwork } from '../dist/analysis-svg.js'
 import { analysisCsv, readAnalysis } from '../dist/analysis.js'
 
@@ -108,4 +109,48 @@ test('a chart with stops is a slider, and without them a picture', () => {
   assert.match(live, /role="slider"/)
   assert.match(live, /aria-valuetext="Tightest 9 m"/)
   assert.match(live, /outline:none/)
+})
+test('a wrapped frame takes the copy nearest the middle, and reads back within one turn', () => {
+  const plot = { top: 0, right: 0, bottom: 0, left: 0 }
+  const north = wrapFrame(sectionFrame({ width: 720, height: 100 }, [-60, 60], [0, 10], plot), 360)
+  assert.deepEqual([north.x(0), north.x(330), north.x(30)], [360, 180, 540])
+  assert.ok(north.x(180) < 0 || north.x(180) > 720)
+  assert.ok(Math.abs(north.invertX(180) - 330) < 1e-9)
+  const circle = wrapFrame(sectionFrame({ width: 720, height: 100 }, [0, 360], [0, 10], plot), 360)
+  assert.equal(circle.x(0), 0, 'a whole circle starts at its left edge')
+})
+test('ticks are round and thin out as the chart narrows', () => {
+  assert.deepEqual(roundTicks(-1, 19, 4), [0, 5, 10, 15])
+  assert.deepEqual(roundTicks(-0.2, 2.1, 4), [0, 1, 2])
+  assert.deepEqual(roundTicks(3, 3, 4), [])
+  const count = (width) => frameTicks(sectionFrame({ width, height: 100 }, [0, 100], [0, 9], { top: 0, right: 0, bottom: 0, left: 0 }), 'x').length
+  assert.ok(count(900) > count(300))
+})
+test('a note flips at the edge and stays inside a chart too narrow for either side', () => {
+  const edges = { left: 0, right: 100 }
+  assert.deepEqual(besidePoint(10, 40, edges), { x: 15, anchor: 'start' })
+  assert.deepEqual(besidePoint(90, 40, edges), { x: 85, anchor: 'end' })
+  assert.deepEqual(besidePoint(50, 80, edges), { x: 20, anchor: 'start' })
+})
+test('labels never cover one another, and one without room is dropped', () => {
+  const point = (item, x) => ({ item, x, y: 60, width: 60 })
+  const { labels, dropped } = placeLabels([point('a', 50), point('b', 55), point('c', 60), point('d', 65)], { left: 0, right: 120, top: 20 })
+  assert.equal(labels.length + dropped.length, 4)
+  assert.ok(dropped.length > 0)
+  labels.forEach((a, i) => labels.slice(i + 1).forEach((b) =>
+    assert.ok(Math.abs(a.textY - b.textY) >= 13 || a.textX >= b.textX + 60 || b.textX >= a.textX + 60)))
+})
+test('a scanned bearing reads anywhere and says where the page left it', () => {
+  const props = { label: 'Skyline', layers: [], x: [120, 240], y: [0, 5], height: 100, width: 300, scan: { step: 1, from: 180 }, wrap: 360, onPan: () => {} }
+  const quiet = renderToStaticMarkup(createElement(SectionPlot, { ...props, cursor: null }))
+  assert.match(quiet, /aria-valuemax="360" aria-valuenow="180"/)
+  assert.match(quiet, /cursor:grab/)
+  assert.doesNotMatch(quiet, /section-cursor/)
+  const at = (cursor) => renderToStaticMarkup(createElement(SectionPlot, { ...props, cursor, tip: () => 'South' }))
+  assert.match(at(181), /section-cursor[\s\S]*section-tip[\s\S]*South/)
+  assert.doesNotMatch(at(20), /section-cursor|section-tip/, 'a bearing outside the view draws no cursor')
+})
+test('a line reads between its points, never across a gap or past its ends', () => {
+  assert.deepEqual([0, 12.5, 25, 50, 60, 75, 100, 101].map((x) => valueAt(ground, x)), [10, 11, 12, null, null, 14, 16, null])
+  assert.equal(valueAt([], 1), null)
 })
