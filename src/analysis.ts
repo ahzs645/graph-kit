@@ -12,6 +12,8 @@ export type Trace = {
   band?: string
   /** Shade the ranges alone, with no line through the observations. */
   bandOnly?: boolean
+  /** Never mark the single observations on a short line. */
+  lineOnly?: boolean
   dashed?: boolean
   marksOnly?: boolean
   /** Shade from the line to the foot of the panel. */
@@ -148,7 +150,7 @@ export function readAnalysis(input: unknown): AnalysisFigure {
         check(s.hidden === undefined || typeof s.hidden === 'boolean', 'invalid series visibility')
         check(s.marksOnly === undefined || typeof s.marksOnly === 'boolean', 'invalid point style')
         check(s.dashed === undefined || typeof s.dashed === 'boolean', 'invalid line style')
-        for (const key of ['area', 'ends', 'grades', 'bandOnly'])
+        for (const key of ['area', 'ends', 'grades', 'bandOnly', 'lineOnly'])
           check(s[key] === undefined || typeof s[key] === 'boolean', 'invalid profile style')
         return {
           name: label(s.name),
@@ -161,6 +163,7 @@ export function readAnalysis(input: unknown): AnalysisFigure {
           ...(s.area ? { area: true } : {}),
           ...(s.ends ? { ends: true } : {}),
           ...(s.grades ? { grades: true } : {}),
+          ...(s.lineOnly ? { lineOnly: true } : {}),
           ...(s.bandOnly && band ? { bandOnly: true } : {}),
         }
       })

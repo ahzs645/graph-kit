@@ -206,6 +206,8 @@ function Rules({ frame: f, rules, fontSize }: { frame: Frame; rules: readonly Ru
     const at = vertical ? f.x(r.x!) : f.y(r.y!)
     // Past two thirds of the way along, the label goes on the inner side.
     const late = vertical && at > f.left + (f.right - f.left) * 0.67
+    // Above the plot where there is room, clear of the lines.
+    const above = f.top >= fontSize + 2
     return (
       <g key={i} data-graphkit="section-rule" data-rule={r.id} pointerEvents="none">
         <line
@@ -217,8 +219,8 @@ function Rules({ frame: f, rules, fontSize }: { frame: Frame; rules: readonly Ru
         />
         {r.label && (
           <text
-            x={vertical ? at + (late ? -4 : 4) : f.right}
-            y={vertical ? f.top + fontSize - 2 : at - 4}
+            x={vertical ? at + (above ? 0 : late ? -4 : 4) : f.right}
+            y={vertical ? (above ? f.top - 3 : f.top + fontSize - 2) : at - 4}
             textAnchor={!vertical || late ? 'end' : 'start'}
             fontSize={fontSize}
             fill={r.color ?? 'currentColor'}

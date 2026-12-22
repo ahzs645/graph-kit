@@ -331,6 +331,7 @@ export function sectionFigure({ title, xLabel, unit, description, layers, rules 
       name,
       ...(kind === 'line' || !same ? (ink ? { color: ink } : {}) : {}),
       ...(dash ? { dashed: true } : {}),
+      ...(kind === 'line' ? { lineOnly: true } : {}),
       ...(kind === 'area' && !spanned ? { area: true } : {}),
       ...(kind === 'dots' || kind === 'stems' || kind === 'trees' ? { marksOnly: true } : {}),
       ...(spanned ? { band: span ?? 'range' } : {}),
