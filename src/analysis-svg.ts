@@ -5,6 +5,8 @@ import type { PlotArea } from './profile.js'
 const ink = '#193940',
   muted = '#46616b',
   grid = '#dce5e8'
+/** As in the live profile: percent grade as a bar height, with cliffs held to the row. */
+const gradeBar = (grade: number) => Math.max(-21, Math.min(21, grade * 1.2))
 const fmt = (n: number) => String(Number(n.toPrecision(5)))
 function limits(values: number[], given?: Extent): Extent {
   let min = Infinity,
@@ -125,7 +127,7 @@ function paint(a: ReturnType<typeof readAnalysis>, font?: ReportFont, print?: { 
     return start + Math.ceil(items.length / cols) * 24
   }
   const position = (v: number, [lo, hi]: Extent, l = left, r = right) => l + ((v - lo) / (hi - lo)) * (r - l)
-  function axis(domain: Extent, y: number, l = left, r = right, custom?: Panels['ticks']) {
+  function axis(domain: Extent, y: number, l = left, r = right, custom?: Panels['ticks'], drop = 0) {
     line(l, y, r, y, muted)
     const labels = custom ?? ticks(domain)
     labels.forEach(({ value, label }, i) => {
@@ -135,7 +137,7 @@ function paint(a: ReturnType<typeof readAnalysis>, font?: ReportFont, print?: { 
         i ? x - position(labels[i - 1].value, domain, l, r) : Infinity,
         i + 1 < labels.length ? position(labels[i + 1].value, domain, l, r) - x : Infinity,
       )
-      text(x, y + 21, label, Math.max(5, Math.min(room - 4, x * 2 - 8, (width - x) * 2 - 8)), 14, 'middle', muted)
+      text(x, y + 21 + drop, label, Math.max(5, Math.min(room - 4, x * 2 - 8, (width - x) * 2 - 8)), 14, 'middle', muted)
     })
   }
   text(36, 35, a.options.title + (print?.part ?? ''), width - 72, 23)
@@ -175,7 +177,10 @@ function paint(a: ReturnType<typeof readAnalysis>, font?: ReportFont, print?: { 
             }))
       for (const r of guides) entries.push({ label: r.label || fmt(r.value), color: r.color!, dashed: r.dashed })
       top = entries.length ? key(entries, top + 34) + 2 : top + 30
+      const graded = visible.some((s) => s.grades)
       const bottom = top + (a.panels.length > 1 ? 164 : 288)
+      // Grade bars stand on a line of their own, below the plot and clear of its tick labels.
+      const gradeAxis = bottom + 24
       plots.push({ left, right, top, bottom, domain })
       const x = (v: number) => position(v, domain),
         y = (v: number) => position(v, yd, bottom, top)
@@ -189,7 +194,7 @@ function paint(a: ReturnType<typeof readAnalysis>, font?: ReportFont, print?: { 
           if (tick.value >= domain[0] && tick.value <= domain[1])
             line(x(tick.value), top, x(tick.value), bottom, grid, 1, true)
         }
-      axis(domain, bottom, left, right, a.ticks)
+      axis(domain, bottom, left, right, a.ticks, graded ? 48 : 0)
       for (const guide of guides) line(left, y(guide.value), right, y(guide.value), guide.color!, 1.8, guide.dashed)
       if (a.marker != null && a.marker >= domain[0] && a.marker <= domain[1])
         line(x(a.marker), top, x(a.marker), bottom, ink, 1.5, true)
@@ -207,16 +212,42 @@ function paint(a: ReturnType<typeof readAnalysis>, font?: ReportFont, print?: { 
               )
           }
         }
-      for (const s of visible)
-        for (const run of traceRuns(s.points, false, a.maxGap)) {
+      for (const s of visible) {
+        const found = traceRuns(s.points, false, a.maxGap)
+        if (s.area)
+          for (const run of found)
+            if (run.length > 1)
+              parts.push(
+                `<polygon points="${px(x(run[0].x))},${px(bottom)} ${run.map((p) => pair(p, p.y!)).join(' ')} ${px(x(run[run.length - 1].x))},${px(bottom)}" fill="${s.color}" fill-opacity="0.14"/>`,
+              )
+        if (s.grades)
+          for (const run of found)
+            run.slice(1).forEach((p, i) => {
+              const q = run[i]
+              if (p.x <= q.x) return
+              const bar = gradeBar(((p.y! - q.y!) / (p.x - q.x)) * 100)
+              rect(x(q.x), gradeAxis - Math.max(0, bar), x(p.x) - x(q.x), Math.abs(bar), s.color!, 0.48)
+            })
+      }
+      if (graded) line(left, gradeAxis, right, gradeAxis, muted)
+      for (const s of visible) {
+        const found = traceRuns(s.points, false, a.maxGap)
+        for (const run of found) {
           if (run.length > 1 && !s.marksOnly)
             parts.push(
               `<polyline points="${run.map((p) => pair(p, p.y!)).join(' ')}" stroke="${s.color}" stroke-width="2.2" fill="none"${s.dashed ? ' stroke-dasharray="7 5"' : ''}/>`,
             )
-          if (s.marksOnly || (run.length < 45 && !s.dashed) || run.length === 1)
+          if (s.marksOnly || (run.length < 45 && !s.dashed && !s.area) || run.length === 1)
             for (const p of run) dot(x(p.x), y(p.y!), s.color!)
         }
-      top = bottom + 57
+        if (s.ends && found.length) {
+          const from = found[0][0],
+            to = found[found.length - 1].slice(-1)[0]
+          dot(x(from.x), y(from.y!), '#16a34a', 6)
+          rect(x(to.x) - 5, y(to.y!) - 5, 10, 10, '#dc2626')
+        }
+      }
+      top = bottom + 57 + (graded ? 48 : 0)
     }
     text((left + right) / 2, top - 9, a.xLabel, right - left, 15, 'middle')
   } else if (a.kind === 'histogram') {

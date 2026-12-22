@@ -756,6 +756,22 @@ function AnalysisFields({ figure: f, change }: { figure: Exclude<Figure, XYChart
                           <option value="points">Points</option>
                         </select>
                       </label>
+                      {(
+                        [
+                          ['area', 'Fill under the line'],
+                          ['ends', 'Mark the start and end'],
+                          ['grades', 'Grade bars'],
+                        ] as const
+                      ).map(([option, name]) => (
+                        <label key={option}>
+                          <input
+                            type="checkbox"
+                            checked={s[option] === true}
+                            onChange={(e) => update({ [option]: e.currentTarget.checked })}
+                          />{' '}
+                          {name}
+                        </label>
+                      ))}
                       {s.band && input('Range label', s.band, (band) => update({ band }))}
                     </div>
                   )
