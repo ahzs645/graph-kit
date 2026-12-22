@@ -152,7 +152,7 @@ function paint(a: ReturnType<typeof readAnalysis>, font?: ReportFont, print?: { 
       a.domain,
     )
     for (const panel of a.panels) {
-      text(36, top + 9, [panel.label, panel.unit].filter(Boolean).join(' · '), width - 72, 18)
+      text(36, top + 9, [panel.label === a.options.title ? '' : panel.label, panel.unit].filter(Boolean).join(' · '), width - 72, 18)
       // Keep the shared horizontal extent and labelled dates stable across toggles.
       const visible = panel.series.filter((s) => !s.hidden)
       const values = visible.flatMap((s) => s.points.flatMap((p) => (p.y === null ? [] : [p.y, ...(p.range ?? [])])))
