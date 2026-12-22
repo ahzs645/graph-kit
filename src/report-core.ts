@@ -44,7 +44,7 @@ function size(value: unknown, min: number, max: number) {
   check(number(value) && Number.isInteger(value) && value >= min && value <= max, 'invalid size')
   return value
 }
-function color(value: unknown) {
+export function color(value: unknown) {
   check(typeof value === 'string' && hex.test(value), 'expected #rrggbb')
   return value
 }
@@ -71,6 +71,32 @@ export function frameOptions(raw: Record<string, unknown>): FrameOptions {
   }
   return options
 }
+
+/** Round steps of 1, 2 or 5, as d3 picks them for a live axis. */
+function tickStep(lo: number, hi: number, count: number) {
+  const raw = (hi - lo) / Math.max(1, count)
+  const power = 10 ** Math.floor(Math.log10(raw))
+  const f = raw / power
+  return (f >= Math.sqrt(50) ? 10 : f >= Math.sqrt(10) ? 5 : f >= Math.SQRT2 ? 2 : 1) * power
+}
+const tidy = (n: number) => Number(n.toPrecision(12)) || 0
+
+/** Round values within a range. A range too narrow for its magnitude keeps equal parts. */
+export function niceTicks(lo: number, hi: number, count = 5): number[] {
+  const step = tickStep(lo, hi, count)
+  const first = Math.ceil(lo / step - 1e-9), last = Math.floor(hi / step + 1e-9)
+  const values = [...new Set(Array.from({ length: Math.min(100, Math.max(0, last - first + 1)) }, (_, i) => tidy((first + i) * step)))]
+  return values.length > 1 ? values : Array.from({ length: count + 1 }, (_, i) => lo + (hi - lo) * (i / count))
+}
+
+/** Extend a range to the round values on either side. */
+export function niceRange(lo: number, hi: number, count = 5): [number, number] {
+  const step = tickStep(lo, hi, count)
+  return [Math.min(lo, tidy(Math.floor(lo / step + 1e-9) * step)), Math.max(hi, tidy(Math.ceil(hi / step - 1e-9) * step))]
+}
+
+/** Thousands separators for a value axis. A horizontal axis may hold years, and keeps plain numbers. */
+export const grouped = (n: number) => String(n).replace(/^-?\d{4,}(?=\.|$)/, s => s.replace(/\B(?=(\d{3})+$)/g, ','))
 
 export function readStyle(s: Record<string, unknown>): SeriesStyle {
   const result: SeriesStyle = { name: label(s.name) }

@@ -80,6 +80,8 @@ A saved figure takes the same style. Set `area`, `ends` or `grades` on a series 
 
 `@ahzs645/graph-kit/report` is a standalone TypeScript module for saved figures. It works in a worker, browser or Node process. It has no React or DOM imports.
 
+A value axis without limits or ticks of its own ends on round numbers, as a live chart does. `options.horizontal` turns bars on their side and `series.colors` gives each bar its own colour. Upright category names wrap onto as many as three lines, and years or numeric classes are labelled at intervals when they would run together.
+
 ```ts
 import { readChart, renderChartSvg } from '@ahzs645/graph-kit/report'
 

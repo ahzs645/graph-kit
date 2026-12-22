@@ -1,5 +1,5 @@
-import { readAnalysis, type Extent, type Observation, type Panels } from './analysis.js'
-import { check, escape, outlinedLabel, px, type ReportFont } from './report-core.js'
+import { readAnalysis, type Boxes, type Extent, type Observation, type Panels } from './analysis.js'
+import { check, escape, grouped, niceRange, niceTicks, outlinedLabel, px, type ReportFont } from './report-core.js'
 import type { PlotArea } from './profile.js'
 
 const ink = '#193940',
@@ -24,11 +24,11 @@ function limits(values: number[], given?: Extent): Extent {
   return [min - pad, max + pad]
 }
 function ticks([lo, hi]: Extent, n = 5) {
-  return Array.from({ length: n + 1 }, (_, i) => ({
-    value: lo + ((hi - lo) * i) / n,
-    label: fmt(lo + ((hi - lo) * i) / n),
-  }))
+  return niceTicks(lo, hi, n).map((value) => ({ value, label: Number.isInteger(value) ? String(value) : fmt(value) }))
 }
+
+const boxRange = (boxes: Boxes['boxes']): Extent =>
+  niceRange(...limits(boxes.flatMap((b) => (b.summary ? [b.summary.min, b.summary.max] : []))))
 
 /** Break the area independently when bounds disappear, even with a continuous centre. */
 export function traceRuns(points: readonly Observation[], band = false, maxGap = Infinity) {
@@ -60,7 +60,7 @@ export function analysisPages(input: unknown, font?: ReportFont) {
   const pages: Item[] = []
   let domain: Extent | undefined
   if (a.kind === 'box') {
-    domain = limits(a.boxes.flatMap((b) => (b.summary ? [b.summary.min, b.summary.max] : [])))
+    domain = boxRange(a.boxes)
     for (let i = 0; i < a.boxes.length; i += 12) pages.push({ ...a, boxes: a.boxes.slice(i, i + 12) })
   } else if (a.kind === 'matrix') {
     domain = limits(a.cells.flat().filter((v): v is number => v !== null))
@@ -158,7 +158,7 @@ function paint(a: ReturnType<typeof readAnalysis>, font?: ReportFont, print?: { 
       const values = visible.flatMap((s) => s.points.flatMap((p) => (p.y === null ? [] : [p.y, ...(p.range ?? [])])))
       // Explicit limits stay authoritative. Only opt-in guides may widen an automatic axis.
       const refs = panel.references ?? []
-      const yd = limits(
+      const range = limits(
         [
           ...values,
           ...(a.zeroBaseline && !panel.domain && values.length ? [0] : []),
@@ -166,6 +166,8 @@ function paint(a: ReturnType<typeof readAnalysis>, font?: ReportFont, print?: { 
         ],
         panel.domain,
       )
+      // As on a live axis, an automatic range ends on round values.
+      const yd: Extent = panel.domain ? range : niceRange(range[0], range[1], 4)
       const guides = refs.filter((r) => r.value >= yd[0] && r.value <= yd[1])
       const entries =
         a.legend === false
@@ -186,7 +188,7 @@ function paint(a: ReturnType<typeof readAnalysis>, font?: ReportFont, print?: { 
         y = (v: number) => position(v, yd, bottom, top)
       for (const t of ticks(yd, 4)) {
         if (a.grid !== false) line(left, y(t.value), right, y(t.value))
-        text(left - 10, y(t.value) + 5, t.label, left - 25, 14, 'end', muted)
+        text(left - 10, y(t.value) + 5, /^-?\d+$/.test(t.label) ? grouped(t.value) : t.label, left - 25, 14, 'end', muted)
       }
       if (yd[0] < 0 && yd[1] > 0) line(left, y(0), right, y(0), muted)
       if (a.verticalGrid)
@@ -252,14 +254,14 @@ function paint(a: ReturnType<typeof readAnalysis>, font?: ReportFont, print?: { 
     text((left + right) / 2, top - 9, a.xLabel, right - left, 15, 'middle')
   } else if (a.kind === 'histogram') {
     const d: Extent = [a.bins[0].from, a.bins[a.bins.length - 1].to]
-    const high = Math.max(1, ...a.bins.map((b) => b.count))
+    const high = niceRange(0, Math.max(4, ...a.bins.map((b) => b.count)), 4)[1]
     text(36, top + 6, `${a.unit} · ${a.below} below · ${a.above} above · ${a.missing} missing`, width - 72)
     top += 32
     const bottom = top + 300
     for (const n of new Set(ticks([0, high], 4).map((t) => Math.round(t.value)))) {
       const y = bottom - (n / high) * 300
       line(left, y, right, y)
-      text(left - 10, y + 5, String(n), 80, 14, 'end')
+      text(left - 10, y + 5, grouped(n), 80, 14, 'end')
     }
     for (const b of a.bins) {
       const h = (b.count / high) * 300
@@ -276,7 +278,7 @@ function paint(a: ReturnType<typeof readAnalysis>, font?: ReportFont, print?: { 
   } else if (a.kind === 'box') {
     const l = 305,
       r = width - 100
-    const d = print?.domain ?? limits(a.boxes.flatMap((b) => (b.summary ? [b.summary.min, b.summary.max] : [])))
+    const d = print?.domain ?? boxRange(a.boxes)
     const x = (v: number) => position(v, d, l, r)
     text(36, top + 6, a.unit + ' · minimum, Q1, median, Q3, maximum', width - 72)
     top += 32

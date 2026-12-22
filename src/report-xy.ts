@@ -1,9 +1,13 @@
-import { outlinedLabel, type ReportFont, check, escape, frameOptions, label, number, px, readStyle, record, renderSeriesLine, reportLimits, seriesStyle } from './report-core.js'
+import { grouped, niceRange, niceTicks, outlinedLabel, type ReportFont, check, color, escape, frameOptions, label, number, px, readStyle, record, renderSeriesLine, reportLimits, seriesStyle } from './report-core.js'
 import type { FrameOptions, Point, SeriesStyle } from './report-core.js'
 
 export type AxisLabel = { value: number; label: string }
 export type ChartAnnotation = AxisLabel & { axis: 'x' | 'y' }
-export interface XYSeries extends SeriesStyle { points: Point[] }
+export interface XYSeries extends SeriesStyle {
+  points: Point[]
+  /** One colour per bar, in point order. The series colour fills in for any left out. */
+  colors?: string[]
+}
 export interface XYChart {
   kind: 'xy'
   version: 1
@@ -106,7 +110,12 @@ function parseChart(input: unknown) {
       if (options.categories) check(Number.isInteger(p[0]) && p[0] >= 0 && p[0] < options.categories.length, 'invalid category index')
       return [p[0], p[1]]
     })
-    return { ...readStyle(s), points }
+    const result: XYSeries = { ...readStyle(s), points }
+    if (s.colors !== undefined) {
+      check(Array.isArray(s.colors) && s.colors.length <= points.length, 'more colours than points')
+      result.colors = s.colors.map(color)
+    }
+    return result
   })
   const spec: XYChart = { kind: 'xy', version: 1, series, options }
   if (data.source !== undefined) spec.source = label(data.source)
@@ -153,7 +162,10 @@ function ranges({ series, options: o }: XYChart) {
     return [from, to]
   }
   const [x0, x1] = axis(sorted[0] - pad, sorted[sorted.length - 1] + pad, o.xMin, o.xMax)
-  const [y0, y1] = axis(o.view === 'bar' ? Math.min(0, low) : low, o.view === 'bar' ? Math.max(0, high) : high, o.yMin, o.yMax)
+  const [low1, high1] = axis(o.view === 'bar' ? Math.min(0, low) : low, o.view === 'bar' ? Math.max(0, high) : high, o.yMin, o.yMax)
+  // A live axis ends on round values. Chosen limits and ticks stay as they are.
+  const nice = o.yStep || o.yTicks ? [low1, high1] : niceRange(low1, high1)
+  const y0 = o.yMin ?? nice[0], y1 = o.yMax ?? nice[1]
   if (o.xStep !== undefined) check((x1 - x0) / o.xStep <= 100 && x0 + o.xStep > x0, 'too many ticks')
   if (o.yStep !== undefined) check((y1 - y0) / o.yStep <= 100 && y0 + o.yStep > y0, 'too many ticks')
   return { x0, x1, y0, y1, gap, visible, sorted, starts }
@@ -173,15 +185,32 @@ export function renderXYChartSvg(input: unknown, face?: ReportFont): string {
   const cols = side ? 1 : Math.min(visible.length, Math.max(1, Math.floor((w - 24) / colWidth)))
   const rows = o.legend === 'none' ? 0 : Math.ceil(visible.length / cols)
   const format = (v: number) => o.yFormat === 'percent' ? v + '%' : o.yFormat === 'currency'
-    ? v.toLocaleString('en-CA', { style: 'currency', currency: 'CAD' }) : String(v)
+    ? v.toLocaleString('en-CA', { style: 'currency', currency: 'CAD' }) : grouped(v)
   const flip = !!o.horizontal
   const top = (o.title ? 42 : 20) + (o.dataLabels ? tick : 0)
-  const bottom = Math.max(o.height - 36 - font - tick, top + 65, flip ? top + sorted.length * (tick + 6) : 0)
-  check(bottom <= 2200, 'too many horizontal bars')
-  const left = Math.min(w / 3, 34 + tick * (flip ? 9 : 3) + font)
+  const wide = (s: string) => s.length * tick * 0.6
+  const names = flip ? sorted.map(v => o.categories?.[v] ?? String(v)) : [y0, y1].map(v => format(Number(v.toPrecision(5))))
+  const left = Math.min(w / 3, Math.max(34 + tick * 3 + font, font + 26 + Math.max(...names.map(wide))))
   const tickRoom = (flip ? o.yTicks : o.xTicks) ? Math.min(80, w * 0.14) : 26
   const right = w - tickRoom - (side ? colWidth : 0)
-  const h = Math.max(o.height, side ? rows * 21 + top + 16 : bottom + 36 + font + tick + rows * 21)
+  // Long category names break between words before they are condensed.
+  const slot = (right - left) / Math.max(1, o.categories?.length ?? 1) - 4
+  const wrapped = flip ? [] : (o.categories ?? []).map(name => {
+    const lines = ['']
+    for (const word of name.split(' ')) {
+      const last = lines[lines.length - 1]
+      if (last && wide(last + ' ' + word) > slot && lines.length < 3) lines.push(word)
+      else lines[lines.length - 1] = last ? last + ' ' + word : word
+    }
+    return lines
+  })
+  // Years and classes read well at intervals, names do not.
+  const widest = Math.max(0, ...wrapped.flat().map(wide))
+  const every = widest > slot && wrapped.every(([s]) => /^[-\d]/.test(s)) ? Math.ceil(widest / slot) : 1
+  const under = (Math.max(1, ...wrapped.map(l => l.length)) - 1) * (tick + 2)
+  const bottom = Math.max(o.height - 36 - font - tick - under, top + 65, flip ? top + sorted.length * (tick + 6) : 0)
+  check(bottom <= 2200, 'too many horizontal bars')
+  const h = Math.max(o.height, side ? rows * 21 + top + 16 : bottom + under + 36 + font + tick + rows * 21)
   check(right - left >= 50, 'increase the width or move the legend')
   if (!flip && o.categories) check((right - left) / o.categories.length >= 12, 'chart too narrow for categories')
   const x = (v: number) => left + (v - x0) / (x1 - x0) * (right - left)
@@ -195,17 +224,17 @@ export function renderXYChartSvg(input: unknown, face?: ReportFont): string {
     o.description ? `<desc>${escape(o.description)}</desc>` : '',
     `<rect width="100%" height="100%" fill="#ffffff"/><g fill="${ink}" font-family="Arial,sans-serif" text-anchor="middle">`,
   ]
-  function text(cx: number, cy: number, value: string, size: number, space: number, rotate = false) {
+  function text(cx: number, cy: number, value: string, size: number, space: number, rotate = false, anchor = 'middle') {
     if (face) {
-      svg.push(outlinedLabel(face, value, size, cx, cy, ink, space, rotate))
+      svg.push(outlinedLabel(face, value, size, cx, cy, ink, space, rotate, anchor))
       return
     }
     const fit = value.length * size * 0.6 > space ? ` textLength="${px(space)}" lengthAdjust="spacingAndGlyphs"` : ''
-    svg.push(`<text transform="translate(${px(cx)} ${px(cy)})${rotate ? ' rotate(-90)' : ''}" font-size="${size}"${fit}>${escape(value)}</text>`)
+    svg.push(`<text transform="translate(${px(cx)} ${px(cy)})${rotate ? ' rotate(-90)' : ''}" font-size="${size}"${anchor === 'middle' ? '' : ` text-anchor="${anchor}"`}${fit}>${escape(value)}</text>`)
   }
   if (o.title) text(w / 2, 24, o.title, 18, w - 24)
   const [across, down] = flip ? [o.yLabel, o.xLabel] : [o.xLabel, o.yLabel]
-  if (across) text((left + right) / 2, bottom + tick + font + 15, across, font, right - left)
+  if (across) text((left + right) / 2, bottom + under + tick + font + 15, across, font, right - left)
   if (down) text(font + 2, (top + bottom) / 2, down, font, bottom - top, true)
   function rule(isX: boolean, v: number, style: string) {
     const at = px(isX ? category(v) : amount(v))
@@ -223,19 +252,20 @@ export function renderXYChartSvg(input: unknown, face?: ReportFont): string {
     const values = custom ? custom.map(t => t.value)
       : interval ? Array.from({ length: Math.floor((hi - lo) / interval + 1e-9) + 1 }, (_, i) => lo + i * interval)
       : centres.length && (o.categories || flip || centres.length === 1 || gap / (hi - lo) * (right - left) >= 52)
-      ? centres : Array.from({ length: steps + 1 }, (_, i) => lo + (hi - lo) * (i / steps))
+      ? centres : niceTicks(lo, hi, steps)
     let precision = 5
     while (precision < 17 && new Set(values.map(v => v.toPrecision(precision))).size !== values.length) precision++
     values.forEach((v, i) => {
       const n = Number(v.toPrecision(precision))
       const title = custom?.[i].label ?? (isX ? o.categories?.[v] ?? String(n) : format(n))
-      if (o.grid) rule(isX, v, 'stroke="#dddddd"')
+      if (o.grid && !(isX && o.categories)) rule(isX, v, 'stroke="#dddddd"')
       const at = isX ? category(v) : amount(v)
       if (horizontal) {
-        const slot = (right - left) / Math.max(1, values.length - (isX && o.categories ? 0 : 1))
-        const room = Math.max(4, Math.min(slot - 4, at * 2 - 4, (w - at) * 2 - 4))
-        text(at, bottom + tick + 6, title, tick, custom || isX && o.categories ? room : Math.min(48, room))
-      } else text((left + font + 3) / 2, at + tick / 3, title, tick, left - font - 12)
+        const gapTo = (j: number) => values[j] === undefined ? Infinity : Math.abs((isX ? category(values[j]) : amount(values[j])) - at)
+        const room = Math.max(4, Math.min(isX && o.categories ? slot : Math.min(gapTo(i - 1), gapTo(i + 1)) - 4, at * 2 - 4, (w - at) * 2 - 4))
+        const lines = isX && o.categories ? (v % every ? [] : wrapped[v]) : [title]
+        lines.forEach((part, j) => text(at, bottom + tick + 6 + j * (tick + 2), part, tick, isX && o.categories ? Math.max(room, slot * every) : room))
+      } else text(left - 8, at + tick / 3, title, tick, left - font - 18, false, 'end')
     })
   }
   svg.push(`<path d="M${left} ${top}V${bottom}H${right}" stroke="${ink}" fill="none"/>`)
@@ -263,7 +293,7 @@ export function renderXYChartSvg(input: unknown, face?: ReportFont): string {
         start = j
       }
     } else if (o.view === 'bar') {
-      for (const point of s.points) {
+      for (const [j, point] of s.points.entries()) {
         const [a, b] = point
         const start = category(a) + ((o.stacked ? 0 : i) - group / 2) * bar
         const l = Math.max(flip ? top : left, start), r = Math.min(flip ? bottom : right, start + bar)
@@ -273,7 +303,7 @@ export function renderXYChartSvg(input: unknown, face?: ReportFont): string {
         const base = bound(origin), end = bound(total)
         const near = Math.min(base, end), span = Math.abs(base - end)
         const [bx, by, bw, bh] = flip ? [near, l, span, r - l] : [l, near, r - l, span]
-        svg.push(`<rect x="${bx}" y="${by}" width="${bw}" height="${bh}" fill="${color}"/>`)
+        svg.push(`<rect x="${bx}" y="${by}" width="${bw}" height="${bh}" fill="${s.colors?.[j] ?? color}"/>`)
         if (o.dataLabels && total >= y0 && total <= y1) {
           const mid = (l + r) / 2
           if (o.stacked || flip) {
@@ -295,7 +325,7 @@ export function renderXYChartSvg(input: unknown, face?: ReportFont): string {
     }
     if (!rows) return
     const lx = side ? right + 14 : (w - cols * colWidth) / 2 + (i % cols) * colWidth
-    const ly = (side ? top + 8 : bottom + font + tick + 37) + Math.floor(i / cols) * 21
+    const ly = (side ? top + 8 : bottom + under + font + tick + 37) + Math.floor(i / cols) * 21
     const style = dash && o.view === 'line' ? ` stroke-dasharray="${dash}"` : ''
     svg.push(`<line x1="${lx}" x2="${lx + 22}" y1="${ly}" y2="${ly}" stroke="${color}" stroke-width="3"${style}/>`)
     text(lx + 26 + Math.min(colWidth - 34, s.name.length * 7) / 2, ly + 4, s.name, 12, colWidth - 34)

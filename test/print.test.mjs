@@ -12,7 +12,7 @@ test('box pages repeat a common scale, count every row once and fit letter-size 
   const pages = printPages(openFigure(JSON.stringify({ renderer: 'graph-kit', source: f })))
   assert.equal(pages.length, 6)
   for (const p of pages) {
-    assert.match(p.svg, />75<\/text>/)
+    assert.match(p.svg, />80<\/text>/)
     assert.equal((p.svg.match(/>Stand \d+</g) ?? []).length, 12)
     assert.ok(
       Math.min(512 / p.width, 365 / p.height) *
