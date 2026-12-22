@@ -13,7 +13,7 @@ import {
   type Span,
   type Zone,
 } from '../section.js'
-import { useHostWidth } from './ProfilePlot.js'
+import { useHostWidth, useMeasured } from './ProfilePlot.js'
 
 /** Kept as they are while the frame and the layers are the same objects, so a cursor redraws no lines. */
 export const SectionLayers = memo(function SectionLayers({
@@ -391,6 +391,7 @@ export function SectionPlot({
 }: SectionPlotProps) {
   const host = useRef<HTMLDivElement>(null)
   const width = useHostWidth(host, given)
+  const measured = useMeasured(given)
   const height = typeof tall === 'function' ? Math.round(tall(width)) : tall
   const clip = `graphkit-section-${useId().replace(/:/g, '')}`
   const [own, setOwn] = useState<number | null>(null)
@@ -511,13 +512,15 @@ export function SectionPlot({
   const start = (x0 + x1) / 2
   const [low, high] = wrap ? [0, wrap] : [x0, x1]
   const fontSize = ink?.fontSize ?? 10
+  const box = { position: 'relative', width: given ?? '100%', minWidth: 0 } as const
+  if (!measured) return <div ref={host} className={className} style={box} />
   const bubble = shown && stop !== null ? tip?.(stop) : null
   return (
     <div
       ref={host}
       data-graphkit="section"
       className={className}
-      style={{ position: 'relative', width: given ?? '100%', minWidth: 0 }}
+      style={box}
     >
       <svg
         {...data}

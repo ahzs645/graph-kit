@@ -1,6 +1,6 @@
 import { memo, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent, type ReactNode } from 'react'
 import { radarLayout, radarPath, type RadarLayout } from '../radar.js'
-import { useHostWidth } from './ProfilePlot.js'
+import { useHostWidth, useMeasured } from './ProfilePlot.js'
 
 export interface RadarSeries {
   id: string
@@ -45,6 +45,7 @@ export function RadarPlot({
 }: RadarPlotProps) {
   const host = useRef<HTMLDivElement>(null)
   const width = useHostWidth(host, given)
+  const measured = useMeasured(given)
   const [cursor, setCursor] = useState<number | null>(null)
   const axis = cursor !== null && cursor < axes.length ? cursor : null
   const layout = useMemo(
@@ -93,9 +94,10 @@ export function RadarPlot({
     e.preventDefault()
     show(next)
   }
-  if (axes.length < 3) return <div ref={host} data-graphkit="radar" />
+  const box = { position: 'relative', width: given ?? '100%', minWidth: 0 } as const
+  if (!measured || axes.length < 3) return <div ref={host} data-graphkit="radar" className={className} style={box} />
   return (
-    <div ref={host} data-graphkit="radar" className={className} style={{ position: 'relative', width: given ?? '100%', minWidth: 0 }}>
+    <div ref={host} data-graphkit="radar" className={className} style={box}>
       <svg
         width={width}
         height={layout.height}
