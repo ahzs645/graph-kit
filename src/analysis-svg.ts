@@ -200,6 +200,13 @@ function paint(a: ReturnType<typeof readAnalysis>, font?: ReportFont, print?: { 
       for (const guide of guides) line(left, y(guide.value), right, y(guide.value), guide.color!, 1.8, guide.dashed)
       if (a.marker != null && a.marker >= domain[0] && a.marker <= domain[1])
         line(x(a.marker), top, x(a.marker), bottom, ink, 1.5, true)
+      for (const m of a.markers ?? []) {
+        if (m.value < domain[0] || m.value > domain[1]) continue
+        const at = x(m.value),
+          late = at > (left + right) / 2
+        line(at, top, at, bottom, muted, 1.5, true)
+text(at, top - 6, m.label, (late ? at - left : right - at) - 14, 14, late ? 'end' : 'start', muted)
+      }
       if (!values.length) text((left + right) / 2, (top + bottom) / 2, 'No observations', 300, 16, 'middle', muted)
       const pair = (p: Observation, v: number) => px(x(p.x)) + ',' + px(y(v))
       for (const s of visible)
@@ -210,7 +217,7 @@ function paint(a: ReturnType<typeof readAnalysis>, font?: ReportFont, print?: { 
               for (const p of run) line(x(p.x), y(p.range![0]), x(p.x), y(p.range![1]), s.color!, 3)
             } else
               parts.push(
-                `<polygon points="${[...bound(0), ...bound(1).reverse()].join(' ')}" fill="${s.color}" fill-opacity="0.18"/>`,
+                `<polygon points="${[...bound(0), ...bound(1).reverse()].join(' ')}" fill="${s.color}" fill-opacity="${s.bandOnly ? 0.3 : 0.18}"/>`,
               )
           }
         }
@@ -233,13 +240,14 @@ function paint(a: ReturnType<typeof readAnalysis>, font?: ReportFont, print?: { 
       }
       if (graded) line(left, gradeAxis, right, gradeAxis, muted)
       for (const s of visible) {
+        if (s.bandOnly) continue
         const found = traceRuns(s.points, false, a.maxGap)
         for (const run of found) {
           if (run.length > 1 && !s.marksOnly)
             parts.push(
               `<polyline points="${run.map((p) => pair(p, p.y!)).join(' ')}" stroke="${s.color}" stroke-width="2.2" fill="none"${s.dashed ? ' stroke-dasharray="7 5"' : ''}/>`,
             )
-          if (s.marksOnly || (run.length < 45 && !s.dashed && !s.area) || run.length === 1)
+          if (s.marksOnly || (run.length < 45 && !s.dashed && !s.area && !s.lineOnly) || run.length === 1)
             for (const p of run) dot(x(p.x), y(p.y!), s.color!)
         }
         if (s.ends && found.length) {

@@ -10,6 +10,10 @@ export type Trace = {
   name: string
   color?: string
   band?: string
+  /** Shade the ranges alone, with no line through the observations. */
+  bandOnly?: boolean
+  /** Never mark the single observations on a short line. */
+  lineOnly?: boolean
   dashed?: boolean
   marksOnly?: boolean
   /** Shade from the line to the foot of the panel. */
@@ -42,6 +46,8 @@ export type Panels = Metadata & {
   ticks?: readonly AxisLabel[]
   domain?: Extent
   marker?: number
+  /** Labelled vertical lines through every panel. */
+  markers?: readonly AxisLabel[]
   maxGap?: number
 }
 export type Bins = Metadata & {
@@ -144,7 +150,7 @@ export function readAnalysis(input: unknown): AnalysisFigure {
         check(s.hidden === undefined || typeof s.hidden === 'boolean', 'invalid series visibility')
         check(s.marksOnly === undefined || typeof s.marksOnly === 'boolean', 'invalid point style')
         check(s.dashed === undefined || typeof s.dashed === 'boolean', 'invalid line style')
-        for (const key of ['area', 'ends', 'grades'])
+        for (const key of ['area', 'ends', 'grades', 'bandOnly', 'lineOnly'])
           check(s[key] === undefined || typeof s[key] === 'boolean', 'invalid profile style')
         return {
           name: label(s.name),
@@ -157,6 +163,8 @@ export function readAnalysis(input: unknown): AnalysisFigure {
           ...(s.area ? { area: true } : {}),
           ...(s.ends ? { ends: true } : {}),
           ...(s.grades ? { grades: true } : {}),
+          ...(s.lineOnly ? { lineOnly: true } : {}),
+          ...(s.bandOnly && band ? { bandOnly: true } : {}),
         }
       })
       check(
@@ -197,6 +205,7 @@ export function readAnalysis(input: unknown): AnalysisFigure {
       out.ticks = ticks
     }
     if (data.marker !== undefined) out.marker = finite(data.marker)
+    if (data.markers !== undefined) out.markers = many(data.markers, 16, 0).map(position)
     if (data.maxGap !== undefined) {
       out.maxGap = finite(data.maxGap)
       check(out.maxGap > 0, 'gap must be positive')
