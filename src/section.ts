@@ -255,8 +255,27 @@ export function zoneBox({ x, y }: Zone, frame: Frame) {
   return { x: left, y: top, width: Math.max(0, right - left), height: Math.max(0, bottom - top) }
 }
 
+/** The parts of a 2D canvas context used here, so this file compiles where there is no DOM. */
+export interface Pen {
+  globalAlpha: number
+  fillStyle: unknown
+  strokeStyle: unknown
+  lineWidth: number
+  textAlign: string
+  save(): void
+  restore(): void
+  beginPath(): void
+  closePath(): void
+  moveTo(x: number, y: number): void
+  lineTo(x: number, y: number): void
+  arc(x: number, y: number, radius: number, from: number, to: number): void
+  fill(): void
+  stroke(): void
+  fillText(text: string, x: number, y: number): void
+}
+
 /** The same layers on a canvas, for a scan the reader zooms and pans. Points keep their order. */
-export function drawLayers(ctx: CanvasRenderingContext2D, frame: Frame, layers: readonly Layer[]) {
+export function drawLayers(ctx: Pen, frame: Frame, layers: readonly Layer[]) {
   const before = ctx.globalAlpha
   for (const layer of layers) {
     ctx.globalAlpha = before * (layer.opacity ?? 1)
@@ -298,7 +317,7 @@ export interface CanvasAxis {
 }
 /** Tick labels and grid lines for a canvas section. The caller sets the font. */
 export function drawAxes(
-  ctx: CanvasRenderingContext2D,
+  ctx: Pen,
   frame: Frame,
   { x = {}, y = {}, text, grid }: { x?: CanvasAxis; y?: CanvasAxis; text: string; grid: string },
 ) {
