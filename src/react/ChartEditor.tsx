@@ -400,7 +400,7 @@ export function ChartSeriesFields({ chart, onChange, palette }: Editable & { pal
             </label>
             <label>
               Colour
-              <input type="color" value={style(s, i).color} onChange={(e) => patch({ color: e.target.value })} />
+              <input type="color" value={style(s, i).color} onChange={(e) => patch({ color: e.target.value, colors: undefined })} />
             </label>
             {chart.options.view === 'line' && (
               <label>
@@ -414,7 +414,7 @@ export function ChartSeriesFields({ chart, onChange, palette }: Editable & { pal
                 </select>
               </label>
             )}
-            <Button action={() => patch({ color: undefined, dash: undefined })}>Default</Button>
+            <Button action={() => patch({ color: undefined, colors: undefined, dash: undefined })}>Default</Button>
             <Button action={() => patch({ hidden: s.hidden ? undefined : true })}>{s.hidden ? 'Show' : 'Hide'}</Button>
             <Button disabled={i === 0} action={() => move(i - 1)}>
               Move up
@@ -756,6 +756,22 @@ function AnalysisFields({ figure: f, change }: { figure: Exclude<Figure, XYChart
                           <option value="points">Points</option>
                         </select>
                       </label>
+                      {(
+                        [
+                          ['area', 'Fill under the line'],
+                          ['ends', 'Mark the start and end'],
+                          ['grades', 'Grade bars'],
+                        ] as const
+                      ).map(([option, name]) => (
+                        <label key={option}>
+                          <input
+                            type="checkbox"
+                            checked={s[option] === true}
+                            onChange={(e) => update({ [option]: e.currentTarget.checked })}
+                          />{' '}
+                          {name}
+                        </label>
+                      ))}
                       {s.band && input('Range label', s.band, (band) => update({ band }))}
                     </div>
                   )

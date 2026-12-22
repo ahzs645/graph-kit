@@ -12,6 +12,12 @@ export type Trace = {
   band?: string
   dashed?: boolean
   marksOnly?: boolean
+  /** Shade from the line to the foot of the panel. */
+  area?: boolean
+  /** A green dot where the line starts and a red square where it ends. */
+  ends?: boolean
+  /** Bars of the slope between observations. Only for heights and distances in one unit. */
+  grades?: boolean
   /** Omit from the artwork while keeping the observations in JSON and CSV. */
   hidden?: boolean
   points: readonly Observation[]
@@ -138,6 +144,8 @@ export function readAnalysis(input: unknown): AnalysisFigure {
         check(s.hidden === undefined || typeof s.hidden === 'boolean', 'invalid series visibility')
         check(s.marksOnly === undefined || typeof s.marksOnly === 'boolean', 'invalid point style')
         check(s.dashed === undefined || typeof s.dashed === 'boolean', 'invalid line style')
+        for (const key of ['area', 'ends', 'grades'])
+          check(s[key] === undefined || typeof s[key] === 'boolean', 'invalid profile style')
         return {
           name: label(s.name),
           color: colour(s.color, i),
@@ -146,6 +154,9 @@ export function readAnalysis(input: unknown): AnalysisFigure {
           ...(s.hidden ? { hidden: true } : {}),
           ...(s.marksOnly ? { marksOnly: true } : {}),
           ...(s.dashed ? { dashed: true } : {}),
+          ...(s.area ? { area: true } : {}),
+          ...(s.ends ? { ends: true } : {}),
+          ...(s.grades ? { grades: true } : {}),
         }
       })
       check(

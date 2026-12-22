@@ -33,6 +33,7 @@ The fit uses all four pairs. Three points appear inside the axes. Exclusions bel
 | `react/ScatterMark`, `react/ScatterLayer`, `react/HitLayer` | Point shapes, focus and pin overlays, nearest-point lookup and pointer events |
 | `react/SweepPlot`, `react/IntervalStrip` | Lines, steps, bars, intervals and grouped forest plots |
 | `react/HeatMatrix`, `react/HeatCell` | Matrix layout, accessible hover and keyboard navigation, cell labels |
+| `react/ProfilePlot` | Elevation along a route or a value along a recording, with grade bars or fill, end marks, gaps and a cursor |
 | `react/SpectrumPlot`, `react/SpectralRegions` | Reversed spectral axes, multi-grid traces, interval ribbons, hatching and readouts |
 
 ## Bind the host once
@@ -53,9 +54,33 @@ The [host types](src/react/host.ts) describe the tooltip portal and size measure
 
 The default ink uses light figure colours. The theme registry maps colour pairs for dark displays and light exports. Its active theme is shared within a module instance. Applications rendering multiple simultaneous themes should use explicit colours or scoped styles.
 
+### Profiles
+
+`ProfilePlot` needs no factory. It measures its own width unless given one, and takes its ink from `currentColor`.
+
+```tsx
+import { ProfilePlot } from '@ahzs645/graph-kit/react/ProfilePlot'
+
+<ProfilePlot
+  label="Elevation by distance"
+  title="Elevation"
+  points={[{ x: 0, y: 812 }, { x: 40, y: 806 }, { x: 80, y: null }, { x: 120, y: 790 }]}
+  describe={(at) => (at ? `${at.x} m: ${at.y ?? 'unknown'}` : '790 to 812 m')}
+  grades="bars"
+  ends
+  onCursor={(at) => moveMapMarker(at?.fraction ?? null)}
+/>
+```
+
+Order the points by X. A null height leaves a gap, and two points at one X end one leg and begin the next. `grades` is `bars` for a row under the line or `fill` to colour the ground through `gradeColor`. A point's own `grade` replaces the measured one. X and Y must share a unit for a measured grade. `snap` stops the cursor at samples, `domain` and `minSpan` set the value range, and `animate` eases between profiles. Keep the `points` array stable between renders.
+
+A saved figure takes the same style. Set `area`, `ends` or `grades` on a series of a `panels` figure, or tick them in the chart editor.
+
 ## Portable report charts
 
 `@ahzs645/graph-kit/report` is a standalone TypeScript module for saved figures. It works in a worker, browser or Node process. It has no React or DOM imports.
+
+A value axis without limits or ticks of its own ends on round numbers, as a live chart does. `options.horizontal` turns bars on their side and `series.colors` gives each bar its own colour. Upright category names wrap onto as many as three lines, and years or numeric classes are labelled at intervals when they would run together.
 
 ```ts
 import { readChart, renderChartSvg } from '@ahzs645/graph-kit/report'
