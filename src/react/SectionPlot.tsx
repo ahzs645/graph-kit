@@ -104,6 +104,8 @@ export interface Tick {
   value: number
   label?: string
   anchor?: 'start' | 'middle' | 'end'
+  /** Bold, with a line in the text's colour: zero, or north. */
+  strong?: boolean
 }
 export interface AxisSpec {
   ticks?: readonly Tick[]
@@ -138,15 +140,20 @@ export const SectionAxes = memo(function SectionAxes({
   ink?: AxisInk
 }) {
   const { text = 'currentColor', grid = 'currentColor', gridOpacity, gridDash, fontSize = 10, outline } = ink
-  const rule = { stroke: grid, strokeOpacity: gridOpacity, strokeDasharray: gridDash }
+  const rule = (strong?: boolean) => ({
+    stroke: strong ? text : grid,
+    strokeOpacity: strong ? undefined : gridOpacity,
+    strokeDasharray: strong ? undefined : gridDash,
+  })
+  const bold = (strong?: boolean) => (strong ? { fontWeight: 600, fill: 'currentColor' } : {})
   return (
     <g data-graphkit="section-axes" fontSize={fontSize} fill={text} pointerEvents="none">
-      {x.ticks?.map(({ value, label, anchor = 'middle' }) => (
+      {x.ticks?.map(({ value, label, anchor = 'middle', strong }) => (
         <g key={`x${value}`}>
-          {x.grid && <line x1={f.x(value)} x2={f.x(value)} y1={f.top} y2={f.bottom} {...rule} />}
+          {x.grid && <line x1={f.x(value)} x2={f.x(value)} y1={f.top} y2={f.bottom} {...rule(strong)} />}
           {x.marks && <line x1={f.x(value)} x2={f.x(value)} y1={f.bottom} y2={f.bottom + 5} stroke={text} />}
           {label !== undefined && (
-            <text x={f.x(value)} y={f.bottom + (x.marks ? 15 : fontSize + 3)} textAnchor={anchor}>
+            <text x={f.x(value)} y={f.bottom + (x.marks ? 15 : fontSize + 3)} textAnchor={anchor} {...bold(strong)}>
               {label}
             </text>
           )}
@@ -163,12 +170,12 @@ export const SectionAxes = memo(function SectionAxes({
           opacity={0.7}
         />
       ))}
-      {y.ticks?.map(({ value, label }) => (
+      {y.ticks?.map(({ value, label, strong }) => (
         <g key={`y${value}`}>
-          {y.grid && <line x1={f.left} x2={f.right} y1={f.y(value)} y2={f.y(value)} {...rule} />}
+          {y.grid && <line x1={f.left} x2={f.right} y1={f.y(value)} y2={f.y(value)} {...rule(strong)} />}
           {y.marks && <line x1={f.left - 5} x2={f.left} y1={f.y(value)} y2={f.y(value)} stroke={text} />}
           {label !== undefined && (
-            <text x={f.left - (y.marks ? 7 : 4)} y={f.y(value) + 3} textAnchor="end">
+            <text x={f.left - (y.marks ? 7 : 4)} y={f.y(value) + 3} textAnchor="end" {...bold(strong)}>
               {label}
             </text>
           )}
@@ -545,7 +552,7 @@ export function SectionPlot({
               },
               onPointerCancel: () => {
                 drag.current = null
-                if (!onPan) show(null)
+                if (!onPan && held === undefined) show(null)
               },
               // A reading the page holds may be shown elsewhere too, such as on a map.
               onBlur: held === undefined ? () => show(null) : undefined,
