@@ -38,6 +38,8 @@ export interface Note {
   x: number
   y: number
   text: string
+  /** Fewer words, for a chart too narrow for the rest. */
+  short?: string
   color?: string
   /** Radius of a dot at the point. */
   dot?: number

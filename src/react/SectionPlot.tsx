@@ -270,7 +270,8 @@ function Notes({
   return notes.map((note, i) => {
     const at = f.x(note.x),
       y = f.y(note.y)
-    const { x, anchor } = besidePoint(at, guessWidth(note.text, fontSize), f)
+    const text = note.short && guessWidth(note.text, fontSize) > f.right - f.left ? note.short : note.text
+    const { x, anchor } = besidePoint(at, guessWidth(text, fontSize), f)
     return (
       <g key={i} data-graphkit="section-note" data-note={note.id} fill={note.color ?? 'currentColor'} pointerEvents="none">
         {note.dot && <circle cx={at} cy={y} r={note.dot} />}
@@ -282,7 +283,7 @@ function Notes({
           fontSize={fontSize}
           {...(halo ? { stroke: halo, strokeWidth: 3, strokeLinejoin: 'round' as const, paintOrder: 'stroke' } : {})}
         >
-          {note.text}
+          {text}
         </text>
       </g>
     )

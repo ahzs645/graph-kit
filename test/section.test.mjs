@@ -154,3 +154,9 @@ test('a line reads between its points, never across a gap or past its ends', () 
   assert.deepEqual([0, 12.5, 25, 50, 60, 75, 100, 101].map((x) => valueAt(ground, x)), [10, 11, 12, null, null, 14, 16, null])
   assert.equal(valueAt([], 1), null)
 })
+test('a chart too narrow for a note uses its shorter words', () => {
+  const note = { x: 50, y: 25, text: 'Least cover 1.40 m, needs 0.45 m', short: '1.40 m' }
+  const at = (width) => renderToStaticMarkup(createElement(SectionPlot, { label: 'Culvert', layers: [], x: [0, 100], y: [0, 50], height: 90, width, notes: [note] }))
+  assert.match(at(300), /needs 0\.45 m/)
+  assert.match(at(120), />1\.40 m</)
+})
