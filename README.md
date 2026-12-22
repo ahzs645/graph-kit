@@ -98,8 +98,22 @@ const figure = sectionFigure({ title: 'Span 2', xLabel: 'Along the span (m)', un
 - `name` puts a layer in the saved figure, and layers sharing a name are one series. `print` is its colour on paper.
 - `rules` are labelled lines at one X or Y. `zones` shade a range. `xAxis`, `yAxis` and `ink` set ticks, titles and colours.
 - `stops` gives the chart a cursor for the pointer and the arrow keys. `onSelect` answers a click or Enter.
+- `tip` shows the reading beside the cursor, on the side with room. `describe` says it to a screen reader.
+- `scan` reads anywhere instead of at stops. `wrap` makes X go round, such as 360 for a bearing, and `onPan` drags the view along. `cursor` hands the reading to the page.
+- `notes` label a point. They change sides at an edge, and use their `short` words on a narrow chart.
+- `inset`, `xAxis` and `yAxis` may be functions, so the room and the ticks follow the width. `frameTicks` gives round values.
+- `placeLabels` keeps many names clear of each other and says which had no room.
+- Lines are kept while only the cursor moves. Pass the same `layers` array until the data changes.
 - `drawLayers` paints the same layers on a canvas for a scan the reader zooms. `differenceAreas` splits cut from fill.
 - `SectionLayers`, `SectionAxes` and `PatternZones` are the parts, for an editor with handles of its own.
+
+### Radar
+
+`RadarPlot` compares up to a few things on shares from 0 to 1. The rings take the room the names leave, and names that would touch are left out. The pointer and the arrow keys read one axis at a time. A null share leaves a gap. The saved figure is the `radar` kind below.
+
+```tsx
+<RadarPlot label="Regions" axes={[{ id: 'parks', label: 'Parks', title: 'Park area' }, …]} series={[{ id: 'hart', color: '#06b6d4', values: [0.6, null, 0.8] }]} describe={read} />
+```
 
 ## Portable report charts
 

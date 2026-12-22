@@ -29,6 +29,20 @@ export interface Layer {
   span?: string
   /** The colour on paper, where the page is dark. A six-digit hex value. */
   print?: string
+  /** Shown when the reader points at it. */
+  title?: string
+}
+/** A few words beside a point. The chart picks the side with room. */
+export interface Note {
+  id?: string
+  x: number
+  y: number
+  text: string
+  /** Fewer words, for a chart too narrow for the rest. */
+  short?: string
+  color?: string
+  /** Radius of a dot at the point. */
+  dot?: number
 }
 /** A straight line across the plot at one X or one Y. */
 export interface Rule {
@@ -91,6 +105,35 @@ export function sectionFrame(size: { width: number; height: number }, x: Span, y
   }
 }
 
+/** A frame whose X goes round, such as a compass bearing. A value takes its copy nearest the middle of the
+ * plot, and a pixel reads back within one turn from zero. Layers keep the plain frame and run past its edges. */
+export function wrapFrame(frame: Frame, period: number): Frame {
+  const turn = (value: number) => ((value % period) + period) % period
+  const middle = (frame.invertX(frame.left) + frame.invertX(frame.right)) / 2
+  return {
+    ...frame,
+    x: (value) => frame.x(middle + turn(value - middle + period / 2) - period / 2),
+    invertX: (at) => turn(frame.invertX(at)),
+  }
+}
+
+/** Round values between two ends, about `count` of them. */
+export function roundTicks(low: number, high: number, count: number): number[] {
+  const rough = (high - low) / Math.max(1, count)
+  if (!(rough > 0) || !Number.isFinite(rough)) return []
+  const unit = 10 ** Math.floor(Math.log10(rough))
+  const step = [1, 2, 5, 10].map((times) => times * unit).find((each) => each >= rough) ?? 10 * unit
+  const ticks: number[] = []
+  for (let i = Math.ceil(low / step); i * step <= high + step * 1e-9; i++) ticks.push(Number((i * step).toFixed(6)))
+  return ticks
+}
+/** Round values for one side of a frame, at least `gap` pixels apart, so a wider chart shows more. */
+export function frameTicks(frame: Frame, side: 'x' | 'y', gap = side === 'x' ? 64 : 34): number[] {
+  return side === 'x'
+    ? roundTicks(frame.invertX(frame.left), frame.invertX(frame.right), (frame.right - frame.left) / gap)
+    : roundTicks(frame.invertY(frame.bottom), frame.invertY(frame.top), (frame.bottom - frame.top) / gap)
+}
+
 const known = (n: number | null | undefined): n is number => typeof n === 'number' && Number.isFinite(n)
 const n = (value: number) => +value.toFixed(2)
 
@@ -106,6 +149,23 @@ export function layerExtent(layers: readonly Layer[]): Span | null {
           high = Math.max(high, value)
         }
   return low <= high ? [low, high] : null
+}
+
+/** A line's value at X, straight between its points. Null past its ends and across a gap. Points run in order. */
+export function valueAt(points: readonly LayerPoint[], x: number): number | null {
+  let low = 0,
+    high = points.length - 1
+  if (high < 0 || x < points[0].x || x > points[high].x) return null
+  while (high - low > 1) {
+    const mid = (low + high) >> 1
+    if (points[mid].x <= x) low = mid
+    else high = mid
+  }
+  const a = points[low],
+    b = points[high]
+  if (x === a.x) return known(a.y) ? a.y : null
+  if (x === b.x) return known(b.y) ? b.y : null
+  return known(a.y) && known(b.y) ? a.y + ((b.y - a.y) * (x - a.x)) / (b.x - a.x) : null
 }
 
 type Drawn = { x: number; y: number; to: number }

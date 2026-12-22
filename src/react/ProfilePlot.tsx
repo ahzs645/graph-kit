@@ -215,6 +215,13 @@ export function useHostWidth(host: RefObject<HTMLElement | null>, given?: number
   return given ?? measured
 }
 
+/** False for the one pass that finds the width, which the page never paints, so a chart draws once and not twice. */
+export function useMeasured(given?: number) {
+  const [measured, setMeasured] = useState(given !== undefined || typeof window === 'undefined')
+  useLayoutEffect(() => setMeasured(true), [])
+  return measured
+}
+
 const NONE: readonly Spot[] = []
 
 /** One measured quantity along a route or a recording, with a cursor that reads it. */
