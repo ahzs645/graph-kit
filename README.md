@@ -219,7 +219,7 @@ const svg = renderChartSvg({
 - **Equal axes and limits.** Each axis works out its range as usual, chosen limits included. Both then use the wider range. So `yMax: 12` alone extends X to 12 too, and `xMin: 0, xMax: 10` with `yMin: -5, yMax: 5` gives -5 to 10 on both. Panels in one figure share the range.
 - **Automatic legend.** It takes the first corner with no data in it, else the space above the plot. One series on its own has no legend. A chart with `legend: 'none'` stays without one.
 - **Where settings apply.** Equal axes, unit ratios and reference lines need a line, scatter or panels figure and are refused on bars, bins and boxes. A style setting with no use in a figure does nothing. `publicationFor(target, publication)` drops both sorts, for example after a change of view.
-- **Labels.** Names wrap, then turn on end. Tick numbers that would touch are left out and their ticks stay. A panel too small for its rows is refused with the reason. Histograms print counts outside the bins on the axis title, and boxes print `n` beside each name. Boxes still show minimum, quartiles and maximum, so say that in the caption.
+- **Labels.** Names wrap, then turn on end. Tick numbers that would touch are left out and their ticks stay. A panel too small for its rows is refused with the reason. Histograms print counts outside the bins on the axis title, and boxes print `n` beside each name. Say in the caption what the ends of the whiskers are, `boxCaption(figure)` has a sentence for it.
 - **Panels.** The Y title is the panel's label and unit. Set `yLabel` on a panel to give the title yourself and use the label as a heading.
 
 `publicationFields` describes every setting: its label, help, control, choices, limits, default for each preset and the figures it suits. Build controls from it rather than from a copy of the list. `publicationFieldsFor(publicationTarget(figure))` is the part for one figure, and `readPublication` checks a value against the same limits. In React, `PublicationFields` from `react/ChartEditor` draws those controls and the shared editor includes it.
@@ -331,6 +331,29 @@ A series with `axis: 'right'` is measured on a second Y axis. Its settings are `
 ### Stacked areas
 
 `options.stacked: true` on a line chart piles its series into areas. Every series needs the same X values, in rising order, and values of zero or more. A series with a `draw` setting is not stacked and lies over the areas, for example a measured total with `draw: 'both'`. Set `yMin: 0` to see whole areas.
+
+### Bland–Altman plots
+
+`blandAltman(chart)` turns a scatter chart of one method against another into the differences Y − X against their means, and `blandAltman(chart, 'percent')` gives each difference in percent of its mean. Methods with different units in their axis titles are refused. The points carry `agreement: {}`, which any scatter series can have. It draws the bias, the limits of agreement at bias ± 1.96 SD, and a shaded 95 % confidence interval around each of the three (`ci: false` leaves them out), with the numbers in a box.
+
+The limits take the differences as normal, independent, and alike over the whole range. If the differences grow with the mean, use percent or fit the logs. With several readings of one subject or site, or with days that follow each other, the intervals are too narrow. The standard error of a limit is SD·√(1/n + 1.96²/(2(n − 1))), as in Bland and Altman (1999), and the intervals use Student's t. `agreement(differences)` returns the numbers.
+
+### Insets
+
+`options.inset: { chart, corner, width, height, outline }` puts a small chart in a corner of a line, scatter or bar chart. `chart` is a whole specification of its own. Width and height are shares of the plot, labels included, 0.2 to 0.7 and 0.4 by default. Without a `corner` it takes the one with the fewest data. Its text is 0.85 of the figure's unless its `publication` sets `fontSizePt`. `outline: true` marks the part of the plot that the limits of the inset cover.
+
+### Box plots
+
+`boxFigure(groups, unit)` draws boxes from readings, and `pasteBoxes(text, unit)` from spreadsheet rows. A `group` splits each label into boxes side by side, in colours with a legend.
+
+```js
+boxFigure([
+  { label: 'North', group: 'Winter', values: [2.1, 3.4, 2.8, 5.0] },
+  { label: 'North', group: 'Summer', values: [1.0, 1.6, 0.9, 2.2] },
+], 'BC (µg m^{-3})', { whiskers: 'tukey' })
+```
+
+Quartiles are interpolated linearly, as in numpy and type 7 of R. `whiskers` is `tukey` (the last reading within 1.5 interquartile ranges of the box), `range`, `p5-p95` or `p10-p90`. Readings past the whiskers are circles, up to 500 a box, and means are diamonds. The number of readings stands under each label. `boxCaption(figure)` writes the sentence that a caption needs. `scale: 'log'`, `domain`, `colors` and `labelTitle` set the axes and the look, and `publication.orientation` turns the boxes upright. A figure may also carry only the summaries, as before.
 
 ### Fitted lines
 

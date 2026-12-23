@@ -1,9 +1,10 @@
+import { agreement, readAgreement, type Agreement } from './report-agreement.js'
 import { withTimes } from './report-time.js'
 import { readColorScale, type ColorScale } from './report-color.js'
 import { readMarker, labelBody, shownLength, grouped, niceRange, niceTicks, outlinedLabel, type ReportFont, check, color, escape, frameOptions, label, number, px, readStyle, record, renderSeriesLine, reportLimits, seriesStyle } from './report-core.js'
 import type { FrameOptions, MarkerStyle, Point, SeriesStyle } from './report-core.js'
 import { plainText } from './rich-text.js'
-import { readFit, type FitLayer } from './report-fit.js'
+import { fitBoxes, readFit, type FitLayer } from './report-fit.js'
 import { readPublication, type Publication } from './publication.js'
 
 export type AxisLabel = { value: number; label: string }
@@ -26,6 +27,17 @@ export interface PointLabel {
   point: number
   text: string
   side?: (typeof labelSides)[number]
+}
+export interface Inset {
+  /** A line, scatter or bar chart. The corner decides its place, and width and height its shape. */
+  chart: XYChart
+  /** The default is the corner with the fewest data. */
+  corner?: (typeof fitBoxes)[number]
+  /** Shares of the plot with labels and all, 0.2 to 0.7. The default is 0.4. */
+  width?: number
+  height?: number
+  /** Outline the part of this chart that the limits of the inset cover. */
+  outline?: boolean
 }
 /** Counts of a cloud of points in cells, coloured by `options.colorScale`. */
 export interface Density {
@@ -59,6 +71,8 @@ export interface XYSeries extends SeriesStyle, MarkerStyle {
   opacity?: number
   /** Measured on the right-hand axis. */
   axis?: 'right'
+  /** For differences against means: the bias and the limits of agreement of the points. */
+  agreement?: Agreement
   /** Draw cells instead of the points. */
   density?: Density
   /** A third variable, one value for each point, coloured by `options.colorScale`. Null has no value. */
@@ -88,6 +102,8 @@ export interface XYChart {
     maxGap?: number
     annotations?: ChartAnnotation[]
     shades?: ChartShade[]
+    /** A small chart within this one. */
+    inset?: Inset
     /** For series with `density` or `colorValues`. */
     colorScale?: ColorScale
     /** Log axes are for line and scatter charts. A time axis holds milliseconds since 1970 in UTC, and written dates such
@@ -196,6 +212,7 @@ function parseChart(input: unknown) {
   readScales(raw, options)
   check(Array.isArray(data.series) && data.series.length > 0 && data.series.length <= reportLimits.series, 'invalid series count')
   let count = 0, binned = 0
+  if (raw.inset !== undefined) options.inset = readInset(raw.inset, options)
   if (raw.colorScale !== undefined) options.colorScale = readColorScale(raw.colorScale)
   const series = data.series.map((item, i): XYSeries => {
     const s = record(item)
@@ -208,6 +225,12 @@ function parseChart(input: unknown) {
       return [p[0], p[1]]
     })
     const result: XYSeries = { ...readStyle(s), ...readMarker(s), points, ...readErrors(s, points.length, options), ...readLayers(s, points.length, view), ...readColours(s, points.length, view) }
+    if (s.agreement !== undefined) {
+      check((result.draw ?? (view === 'scatter' ? 'points' : '')) === 'points', 'limits of agreement need a series drawn as points')
+      check(!options.xScale && !options.yScale && !result.axis, 'limits of agreement need linear axes on the left')
+      result.agreement = readAgreement(s.agreement)
+      agreement(points.map((p) => p[1]))
+    }
     if (s.fit !== undefined) result.fit = readFit(s.fit, result, result.draw === 'points' ? 'scatter' : result.draw ? 'line' : view)
     checkLogs(result, options)
     if (s.colors !== undefined) {
@@ -305,6 +328,25 @@ function checkAxes(spec: XYChart) {
   check(!o.maxGap, 'stacked areas have no gaps')
 }
 
+function readInset(value: unknown, o: XYChart['options']): Inset {
+  const { chart, corner, width, height, outline } = record(value)
+  check(record(record(chart).options).inset === undefined, 'an inset has no inset of its own')
+  const out: Inset = { chart: readXYChart(chart) }
+  if (corner !== undefined) {
+    check(fitBoxes.includes(corner as (typeof fitBoxes)[number]), 'an inset stands in a corner such as inside-top-left')
+    out.corner = corner as Inset['corner']
+  }
+  if (width !== undefined) out.width = within(width, 0.2, 0.7, 'the width of an inset')
+  if (height !== undefined) out.height = within(height, 0.2, 0.7, 'the height of an inset')
+  if (outline !== undefined && outline !== false) {
+    const { xMin, xMax, yMin, yMax, xScale, yScale } = out.chart.options
+    check(outline === true && [xMin, xMax, yMin, yMax].every((v) => v !== undefined), 'the outline of an inset needs both limits of its X and Y axes')
+    check(xScale === o.xScale && yScale === o.yScale && o.view !== 'bar', 'the outline of an inset needs the same scales in both charts')
+    out.outline = true
+  }
+  return out
+}
+
 const within = (value: unknown, min: number, max: number, name: string) => {
   check(number(value) && value >= min && value <= max, `${name} is ${min} to ${max}`)
   return value
@@ -376,8 +418,8 @@ function readColours(s: Record<string, unknown>, count: number, view: string) {
 
 /** Whether a chart holds something that only the publication renderer draws. */
 export const needsPrint = ({ series, options: o }: XYChart): boolean =>
-  !!o.shades?.length || !!o.xScale || !!o.yScale || !!o.annotations?.some((a) => a.color || a.dash !== undefined || !a.label.trim()) ||
-  series.some((s) => s.marker || s.open || s.xErrors || s.yErrors || s.fit || s.draw || s.order || s.lineWidthPt || s.markerSizePt || s.labels?.length || s.band || s.density || s.colorValues || s.axis || s.opacity) || (o.view === 'line' && !!o.stacked)
+  !!o.shades?.length || !!o.inset || !!o.xScale || !!o.yScale || !!o.annotations?.some((a) => a.color || a.dash !== undefined || !a.label.trim()) ||
+  series.some((s) => s.marker || s.open || s.xErrors || s.yErrors || s.fit || s.draw || s.order || s.lineWidthPt || s.markerSizePt || s.labels?.length || s.band || s.density || s.agreement || s.colorValues || s.axis || s.opacity) || (o.view === 'line' && !!o.stacked)
 
 /** How a series is drawn when it does not say: as the view, and with points on a line that has a marker. */
 export const drawOf = (s: XYSeries, view: string): SeriesDraw => s.draw ?? (view === 'scatter' ? 'points' : s.marker ? 'both' : 'line')

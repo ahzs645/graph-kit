@@ -1,6 +1,6 @@
 /** Artwork for a printed page. One point is one SVG unit, so type and line sizes hold at the printed width.
  * Every kind of figure is described as panels with two axes and drawn by the same code. */
-import type { Boxes, Bins, Extent, Grid, Matrix, Panels, PlainFigure, Radar } from './analysis.js'
+import type { Bins, Extent, Grid, Matrix, Panels, PlainFigure, Radar } from './analysis.js'
 import { gradeBar, limits, traceRuns } from './analysis-svg.js'
 import { numbers, reach, together, type Axis, type Reach } from './print-axes.js'
 import { layoutGrid } from './print-grid.js'
@@ -11,6 +11,7 @@ import type { PlotArea } from './profile.js'
 import { isPublication, pageSettings, publicationTarget, type Publication } from './publication.js'
 import { check, escape, niceRange, type Point, type ReportFont } from './report-core.js'
 import { project, type DistributionChart } from './report-distribution.js'
+import { boxFrame } from './print-box.js'
 import { textWidth, wrapText, type Type } from './report-text.js'
 import { needsPrint } from './report-xy.js'
 import { plainText } from './rich-text.js'
@@ -150,42 +151,6 @@ function histogramFrame(a: Bins, p: Publication, s: Style): Frame {
   }
 }
 
-const boxReach = (boxes: Boxes['boxes']) => {
-  const [lo, hi] = limits(boxes.flatMap((v) => (v.summary ? [v.summary.min, v.summary.max] : [])))
-  return { lo, hi }
-}
-
-function boxFrame(a: Boxes, p: Publication, s: Style): Frame {
-  const upright = p.orientation === 'vertical'
-  const [lo, hi] = reach({ ...boxReach(a.boxes), pad: true })
-  const n = a.boxes.length
-  const groups: Axis = { lo: -0.5, hi: n - 0.5, category: true, reverse: !upright, fixed: a.boxes.map((v, value) => ({ value, label: v.label + (v.summary ? ` (n\u00a0=\u00a0${v.summary.n})` : ' (none)') })) }
-  const values: Axis = { lo, hi, title: a.unit }
-  const on = p.grid === 'major'
-  return {
-    x: upright ? groups : values, y: upright ? values : groups,
-    shape: upright ? 1.5 : 10, entries: [], grid: { x: on && !upright, y: on && upright },
-    paint(b, pen) {
-      const half = Math.min(s.size * 1.5, (0.3 * (upright ? b.right - b.left : b.bottom - b.top)) / n)
-      const at = upright ? b.y : b.x, row = upright ? b.x : b.y
-      const across = (v: number, c: number, r: number, width: number) => upright ? pen.line(c - r, at(v), c + r, at(v), s.ink, width) : pen.line(at(v), c - r, at(v), c + r, s.ink, width)
-      const along = (v: number, w: number, c: number) => upright ? pen.line(c, at(v), c, at(w), s.ink) : pen.line(at(v), c, at(w), c, s.ink)
-      a.boxes.forEach(({ summary: v }, i) => {
-        if (!v) return
-        const c = row(i)
-        along(v.min, v.q1, c)
-        along(v.q3, v.max, c)
-        across(v.min, c, half * 0.5, s.rule)
-        across(v.max, c, half * 0.5, s.rule)
-        const near = Math.min(at(v.q1), at(v.q3)), span = Math.abs(at(v.q3) - at(v.q1))
-        if (upright) pen.rect(c - half, near, 2 * half, span, '#d5e5e2', 1, s.ink)
-        else pen.rect(near, c - half, span, 2 * half, '#d5e5e2', 1, s.ink)
-        across(v.median, c, half, s.rule * 2.2)
-      })
-    },
-  }
-}
-
 function matrixArt(a: Matrix, p: Publication, s: Style, pen: Pen) {
   const { size, width: W } = s
   let top = s.title ? heading(pen, a, 1) : 1
@@ -303,6 +268,8 @@ function radarArt(a: Radar, p: Publication, s: Style, pen: Pen) {
 export const printed = (figure: Source): boolean =>
   isPublication(figure.publication) || figure.kind === 'grid' ||
   (figure.kind === 'xy' && needsPrint(figure)) ||
+  (figure.kind === 'box' && (!!figure.whiskers || !!figure.colors || !!figure.labelTitle || !!figure.scale || !!figure.domain ||
+    figure.boxes.some((v) => v.group !== undefined || v.summary?.mean !== undefined || v.summary?.outliers))) ||
   (figure.kind === 'panels' && figure.panels.some((q) => q.series.some((s) => s.marker || s.open)))
 
 /** The style of a figure, with the place its own options give the legend. */
@@ -316,8 +283,24 @@ function styled(figure: PlainFigure, p: Publication): Style {
   return s
 }
 function framesOf(figure: Exclude<PlainFigure, Matrix | Radar>, p: Publication, s: Style, pen: Pen): Frame[] {
-  return figure.kind === 'xy' ? [xyFrame(figure, p, s, pen)]
-    : figure.kind === 'distribution' ? [distributionFrame(figure, p, s, pen)]
+  if (figure.kind === 'xy') {
+    const frame = xyFrame(figure, p, s, pen), { inset } = figure.options
+    if (inset) frame.inset = {
+      spot: inset.corner ?? 'auto', width: inset.width ?? 0.4, height: inset.height ?? 0.4,
+      draw(width, height) {
+        const own: Publication = { ...p, ...inset.chart.publication, showTitle: false, aspect: { mode: 'free' } }
+        const size = inset.chart.publication?.fontSizePt ?? s.size * 0.85
+        const style: Style = { ...styled(inset.chart, own), width, height, size, titleSize: size, family: s.family, marker: inset.chart.publication?.markerSizePt ?? s.marker * 0.8 }
+        try {
+          return layout(framesOf(inset.chart, { ...own, panelLabel: undefined }, style, pen), inset.chart, { ...own, panelLabel: undefined }, style, { ...pen.type, size }).pen
+        } catch (e) {
+          throw new Error(String((e as Error).message).replace('GraphKit: ', 'GraphKit: the inset cannot be drawn, ') + '. Make it larger or its text smaller')
+        }
+      },
+    }
+    return [frame]
+  }
+  return figure.kind === 'distribution' ? [distributionFrame(figure, p, s, pen)]
     : figure.kind === 'panels' ? panelFrames(figure, p, s, pen)
     : figure.kind === 'histogram' ? [histogramFrame(figure, p, s)] : [boxFrame(figure, p, s)]
 }

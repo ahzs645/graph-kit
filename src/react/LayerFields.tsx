@@ -1,7 +1,7 @@
 /** Fields for what a line or scatter chart can hold beyond plain series. */
 import { useState } from 'react'
 import { pasteColorValues } from '../report-data.js'
-import { labelSides, palettes, type ChartShade, type ColorScale, type Palette, type PointLabel, type SeriesDraw, type XYChart, type XYSeries } from '../report.js'
+import { blandAltman, labelSides, palettes, type ChartShade, type ColorScale, type Palette, type PointLabel, type SeriesDraw, type XYChart, type XYSeries } from '../report.js'
 import { Check, Choice, Colour, Num, Position, Text } from './fields.js'
 
 const drop = <T extends object>(value: T): T => Object.fromEntries(Object.entries(value).filter(([, v]) => v !== undefined)) as T
@@ -15,7 +15,7 @@ export function SeriesLayerFields({ series: s, view, stacked, edit }: { series: 
       <div className="gk-row">
         <Choice<SeriesDraw> name="Draw as" value={s.draw} set={(draw) => {
           const now = draw ?? (view === 'scatter' ? 'points' : 'line')
-          edit({ draw, ...(now === 'points' ? {} : { fit: undefined, density: undefined }), ...(now === 'line' ? { colorValues: undefined } : {}) })
+          edit({ draw, ...(now === 'points' ? {} : { fit: undefined, density: undefined, agreement: undefined }), ...(now === 'line' ? { colorValues: undefined } : {}) })
         }}
           choices={[['', stacked ? 'Stacked area' : view === 'scatter' ? 'Points, as the view' : 'Line, as the view'], ['points', 'Points'], ['line', 'Line'], ['both', 'Line and points']]} />
         <Num name="Draw order" value={s.order} set={(order) => edit({ order })} placeholder="0" min={-100} max={100} step={1} title="Higher numbers are drawn on top" />
@@ -23,6 +23,8 @@ export function SeriesLayerFields({ series: s, view, stacked, edit }: { series: 
         <Num name="Marker size (pt)" value={s.markerSizePt} set={(markerSizePt) => edit({ markerSizePt })} min={0.5} max={20} step={0.5} />
         <Num name="Opacity" value={s.opacity} set={(opacity) => edit({ opacity })} placeholder="1" min={0.05} max={1} step={0.05} title="Of the markers and of a stacked area" />
         <Choice<'right'> name="Y axis" value={s.axis} set={(axis) => edit({ axis })} choices={[['', 'Left'], ['right', 'Right']]} />
+        {(s.draw ?? (view === 'scatter' ? 'points' : '')) === 'points' && !s.axis && <Check name="Bias and limits of agreement" value={!!s.agreement} set={(on) => edit({ agreement: on ? {} : undefined })} title="For differences: their mean, and 1.96 standard deviations either way" />}
+        {s.agreement && <Check name="With confidence intervals" value={s.agreement.ci !== false} set={(on) => edit({ agreement: drop({ ...s.agreement, ci: on ? undefined : false }) })} />}
         {s.yErrors && <Check name="Y errors as a band" value={s.band} set={(band) => edit({ band })} />}
       </div>
       {labels.map((l, i) => (
@@ -186,5 +188,31 @@ export function ShadeFields({ options: o, start, change }: { options: XYChart['o
         </button>
       </div>
     </>
+  )
+}
+
+/** Turn one method against another into a plot of their differences. */
+export function AgreementFields({ chart, change }: { chart: XYChart; change: (chart: XYChart) => void }) {
+  const [error, setError] = useState('')
+  const o = chart.options
+  if (o.view !== 'scatter' || o.xScale || o.yScale || !chart.series.length || chart.series.some((s) => s.agreement || s.axis)) return null
+  const make = (difference: 'absolute' | 'percent') => () => {
+    try {
+      change(blandAltman(chart, difference))
+      setError('')
+    } catch (err) {
+      setError(String(err))
+    }
+  }
+  return (
+    <details>
+      <summary>Bland–Altman plot</summary>
+      <p>Replaces the two methods with the differences Y − X against their means, with the bias and the limits that hold about 95 % of the differences. Reset chart brings the pairs back.</p>
+      <div className="gk-row">
+        <button type="button" onClick={make('absolute')}>Differences</button>
+        <button type="button" onClick={make('percent')}>Differences in percent</button>
+      </div>
+      {error && <p role="alert">{error}</p>}
+    </details>
   )
 }

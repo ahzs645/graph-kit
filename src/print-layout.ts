@@ -48,6 +48,8 @@ export interface Frame {
   boxes?: { spot: Corner | 'auto'; blocks: string[][] }[]
   /** A small plot within this one, as shares of its width and height. */
   inset?: { spot: Corner | 'auto'; width: number; height: number; draw: (w: number, h: number) => Pen }
+  /** Rows side by side within each row of a category axis. */
+  lanes?: number
   /** Room between the plot and its tick labels. */
   strip?: number
   paint: (at: Box, pen: Pen) => void
@@ -106,7 +108,7 @@ export function shapedHeight(aspect: PublicationAspect, f: Frame, pw: number): n
 }
 
 /** Rows of a category axis need this much height. */
-export const rowsHeight = (f: Frame, size: number) => (f.y.category ? (f.y.fixed?.length ?? 1) * size * 1.35 : 0)
+export const rowsHeight = (f: Frame, size: number) => (f.y.category ? (f.y.fixed?.length ?? 1) * (f.lanes ?? 1) * size * 1.35 : 0)
 
 export interface Plan {
   x: Labels

@@ -8,6 +8,8 @@ import type { ColourBar, Corner, Entry, Frame } from './print-layout.js'
 import { paper, uprights, whisker, type Box, type Pen, type Style } from './print-pen.js'
 import type { Publication } from './publication.js'
 import { textWidth } from './report-text.js'
+import { agreement, agreementText } from './report-agreement.js'
+import { unitOf } from './report-units.js'
 import { dashOf, drawOf, errorEnds, isStacked, offLog, ranges, type XYChart, type XYSeries } from './report-xy.js'
 
 /** X values along a line: its ends, or enough between them to follow a curve on a log axis. */
@@ -94,6 +96,15 @@ export function xyFrame(chart: XYChart, p: Publication, s: Style, pen: Pen): Fra
       side[0] = Math.min(side[0], isStacked(t, o) ? 0 : c)
       side[1] = Math.max(side[1], d)
     })
+    // The limits of agreement belong to the plot, also where no difference reaches them.
+    for (const t of visible) if (t.agreement) {
+      const { limits: [low, high], ci } = agreement(t.points.map((q) => q[1]))
+      const band = t.agreement.ci !== false
+      const [foot, top] = [Math.min(sides.left[0], band ? ci.lower[0] : low), Math.max(sides.left[1], band ? ci.upper[1] : high)]
+      // Room for the statistics, which would hide a limit otherwise.
+      const box = t.agreement.box ?? 'inside-top', room = box === false ? 0 : (top - foot) * 0.3
+      sides.left = [box && box.includes('bottom') ? foot - room : foot, box && box.includes('top') ? top + room : top]
+    }
     const [lo, hi] = sides.left
     check(lo <= hi, 'no values above zero for a log axis')
     const pad = o.view === 'scatter'
@@ -173,6 +184,12 @@ export function xyFrame(chart: XYChart, p: Publication, s: Style, pen: Pen): Fra
     if (!text.length) continue
     const spot = fit.box || 'auto'
     boxes.set(spot, [...(boxes.get(spot) ?? []), fits.length > 1 ? [v.name, ...text] : text])
+  }
+  const agreed = visible.flatMap((v, i) => (v.agreement ? [{ v, a: v.agreement, color: v.agreement.color ?? (visible.length > 1 ? styles[i].color : s.ink), result: agreement(v.points.map((q) => q[1])) }] : []))
+  for (const { v, a, result } of agreed) {
+    if (a.box === false) continue
+    const { lines } = agreementText(result, /%/.test(unitOf(o.yLabel ?? '').unit) ? ' %' : '')
+    boxes.set(a.box ?? 'auto', [...(boxes.get(a.box ?? 'auto') ?? []), agreed.length > 1 ? [v.name, ...lines] : lines])
   }
   const refs = referenceLines(p, s, pen)
   const shades = (o.shades ?? []).map((v) => ({ ...v, color: v.color ?? '#9aa0a6', opacity: v.opacity ?? 0.25 }))
@@ -266,6 +283,13 @@ export function xyFrame(chart: XYChart, p: Publication, s: Style, pen: Pen): Fra
           pen.area([...band.map(([u, low]): Point => [b.x(u), held(low)]), ...band.map(([u, , high]): Point => [b.x(u), held(high)]).reverse()], color, 0.18)
         }
         let marks = clouds.size
+        for (const { a, color, result: { bias, limits, ci } } of agreed) {
+          const held = (n: number) => b.y(Math.max(y.lo, Math.min(y.hi, n)))
+          if (a.ci !== false) for (const [low, high] of [ci.lower, ci.bias, ci.upper]) pen.rect(b.left, held(high), b.right - b.left, held(low) - held(high), color, 0.13)
+          pen.path([[b.left, b.y(bias)], [b.right, b.y(bias)]], b, color, s.line)
+          for (const n of limits) pen.path([[b.left, b.y(n)], [b.right, b.y(n)]], b, color, s.line * 0.8, pen.dash('4 3'))
+          if (y.lo < 0 && y.hi > 0) pen.path([[b.left, b.y(0)], [b.right, b.y(0)]], b, s.ink, s.rule, pen.dash('1 2'))
+        }
         const areas = visible.filter((v) => isStacked(v, o))
         for (const v of areas) {
           const { color } = styles[visible.indexOf(v)]
@@ -347,6 +371,12 @@ export function xyFrame(chart: XYChart, p: Publication, s: Style, pen: Pen): Fra
         if (at < b.top - 0.01 || at > b.bottom + 0.01) continue
         pen.path([[b.left, at], [b.right, at]], b, n.color ?? s.ink, s.rule, pen.dash(n.dash ?? '4 3'))
         if (n.label.trim()) pen.note(n.label, b.right - s.size * 0.6, at - s.size * 0.45 < b.top + s.size ? at + s.size * 1.1 : at - s.size * 0.45, b, 'end')
+      }
+      const { inset } = o
+      if (inset?.outline) {
+        const { xMin, xMax, yMin, yMax } = inset.chart.options
+        const [l, r] = [xMin!, xMax!].map((v) => Math.max(b.left, Math.min(b.right, b.x(v)))), [foot, top] = [yMin!, yMax!].map((v) => Math.max(b.top, Math.min(b.bottom, b.y(v))))
+        if (r > l && foot > top) pen.path([[l, top], [r, top], [r, foot], [l, foot], [l, top]], b, s.ink, s.rule)
       }
       const named = visible.flatMap((v) => (v.labels ?? []).flatMap(({ point, text, side }) => {
         const [u, w] = v.points[point], [px, py] = [b.x(u), (v.axis ? b.y2 : b.y)(w)]

@@ -18,6 +18,7 @@ import {
   fitBoxes,
   fitMethods,
   type FitLayer,
+  type Inset,
   type FitSpace,
   markerShapes,
   type MarkerShape,
@@ -39,7 +40,8 @@ import { rasterizeSvg } from '../report-browser.js'
 import { pageSettings, panelGrid, type PlainFigure } from '../report.js'
 import { Check, Choice, Colour, Dash, Num, Position, Text } from './fields.js'
 import { GridFields, panelName } from './GridFields.js'
-import { ColourFields, ScaleFields, SeriesLayerFields, ShadeFields } from './LayerFields.js'
+import { BoxFields, PasteBoxes } from './BoxFields.js'
+import { AgreementFields, ColourFields, ScaleFields, SeriesLayerFields, ShadeFields } from './LayerFields.js'
 
 type Editable = { chart: XYChart; onChange: (chart: XYChart) => void }
 const styles = `
@@ -158,7 +160,7 @@ export function ChartStyleFields({ chart, onChange }: Editable) {
     const publication = chart.publication && publicationFor(options.view, chart.publication)
     const series = options.view === 'scatter' || options.view === chart.options.view ? chart.series
       : chart.series.map((s) => {
-        const { fit, density, colorValues, ...rest } = s
+        const { fit, density, colorValues, agreement, ...rest } = s
         if (options.view === 'line') return s.draw === 'points' ? s : s.draw === 'both' && colorValues ? { ...rest, colorValues } : rest
         // Bars keep nothing that belongs to points and lines.
         const { draw: _d, order: _o, lineWidthPt: _w, markerSizePt: _m, labels: _l, band: _b, axis: _a, opacity: _p, ...bar } = rest
@@ -747,6 +749,7 @@ export function ChartSeriesFields({ chart, onChange, palette }: Editable & { pal
         )
       })}
       <ColourFields chart={chart} change={onChange} />
+      <AgreementFields chart={chart} change={onChange} />
     </Surface>
   )
 }
@@ -986,19 +989,24 @@ export function ChartEditor({
 }
 
 /** Every field of a figure, as the editor shows them. A panel of a grid leaves the settings of the page to the grid. */
-export function FigureFields({ figure, change, palette, page, open }: {
+export function FigureFields({ figure, change, palette, page, open, inset }: {
   figure: Figure
   change: (figure: Figure) => void
   palette?: readonly string[]
   page?: Publication
   open?: boolean
+  /** The figure is the inset of another. */
+  inset?: boolean
 }) {
   return (
     <>
       <details open={open || (page && figure.kind === 'xy' && !figure.series.length)}>
         <summary>Data and chart files</summary>
         {figure.kind === 'xy' ? (
-          <Measurements chart={figure} onChange={change} onFigure={change} />
+          <>
+            <Measurements chart={figure} onChange={change} onFigure={change} />
+            {!page || !figure.series.length ? <PasteBoxes change={change} /> : null}
+          </>
         ) : (
           <OpenChart onChange={change} onFigure={change} />
         )}
@@ -1010,12 +1018,52 @@ export function FigureFields({ figure, change, palette, page, open }: {
             <summary>Series · {figure.series.length}</summary>
             <ChartSeriesFields chart={figure} onChange={change} palette={palette} />
           </details>
+          {!inset && !!figure.series.length && <InsetFields chart={figure} change={change} palette={palette} />}
         </>
       ) : (
         <AnalysisFields figure={figure} change={change} palette={palette} />
       )}
       <PublicationFields chart={figure} onChange={change} page={page} />
     </>
+  )
+}
+
+/** A small chart in a corner of another one. It starts as a copy, to be cut to a part of the axes. */
+function InsetFields({ chart, change, palette }: { chart: XYChart; change: (chart: Figure) => void; palette?: readonly string[] }) {
+  const { inset, ...options } = chart.options
+  const set = (next?: Inset) => change({ ...chart, options: next ? { ...options, inset: next } : options })
+  const patch = (p: Partial<Inset>) => set(Object.fromEntries(Object.entries({ ...inset!, ...p }).filter(([, v]) => v !== undefined)) as unknown as Inset)
+  if (!inset) {
+    const start = () => {
+      const { title: _t, xLabel: _x, yLabel: _y, annotations: _a, shades: _s, ...own } = options
+      const series = chart.series.map(({ fit: _f, labels: _l, agreement: _g, ...s }) => s)
+      const { aspect: _p, legend: _l, panelLabel: _n, heightMm: _h, widthMm: _w, ...publication } = chart.publication ?? {}
+      set({ chart: { kind: 'xy', version: 1, series, options: { ...own, legend: 'none' }, ...(Object.keys(publication).length ? { publication } : {}) } })
+    }
+    return <Button action={start}>Add an inset</Button>
+  }
+  const { xMin, xMax, yMin, yMax } = inset.chart.options
+  const cut = [xMin, xMax, yMin, yMax].every((v) => v !== undefined)
+  return (
+    <details open>
+      <summary>Inset</summary>
+      <div className="gk-row">
+        <Choice<NonNullable<Inset['corner']>> name="Corner" value={inset.corner} set={(corner) => patch({ corner })}
+          choices={[['', 'Where there is room'], ...fitBoxes.map((v) => [v, v.replace('inside-', '').replace('-', ' ').replace(/^./, (c) => c.toUpperCase())] as const)]} />
+        <Num name="Share of the width" value={inset.width} set={(width) => patch({ width })} placeholder="0.4" min={0.2} max={0.7} step={0.05} />
+        <Num name="Share of the height" value={inset.height} set={(height) => patch({ height })} placeholder="0.4" min={0.2} max={0.7} step={0.05} />
+        <Check name="Outline its part of the plot" value={inset.outline} disabled={!cut} title="Needs all four limits of the inset" set={(outline) => patch({ outline })} />
+        <Button action={() => set()}>Remove inset</Button>
+      </div>
+      <details>
+        <summary>Chart in the inset</summary>
+        <FigureFields inset figure={inset.chart} palette={palette} page={chart.publication ?? {}} change={(next) => {
+          if (next.kind !== 'xy') return
+          const o = next.options, whole = [o.xMin, o.xMax, o.yMin, o.yMax].every((v) => v !== undefined)
+          patch({ chart: next, ...(whole ? {} : { outline: undefined }) })
+        }} />
+      </details>
+    </details>
   )
 }
 
@@ -1227,13 +1275,14 @@ export function AnalysisFields({ figure: f, change, palette }: { figure: Exclude
           ))}
         </details>
       )}
+      {f.kind === 'box' && <BoxFields figure={f} change={change} />}
       {f.kind === 'box' && (
         <details>
           <summary>Group labels</summary>
           {f.boxes.map((b, i) => (
             <div key={i}>
-              {input('Group ' + (i + 1), b.label, (label) =>
-                change({ ...f, boxes: f.boxes.map((v, j) => (i === j ? { ...v, label } : v)) }),
+              {input('Group ' + (i + 1) + (b.group ? ', ' + b.group : ''), b.label, (label) =>
+                change({ ...f, boxes: f.boxes.map((v, j) => (i === j || (b.group !== undefined && v.label === b.label) ? { ...v, label } : v)) }),
               )}
             </div>
           ))}

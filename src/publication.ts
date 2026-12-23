@@ -183,7 +183,7 @@ export const publicationFields: readonly PublicationField[] = [
   },
   {
     key: 'legend', label: 'Legend', group: 'style', control: 'choice',
-    appliesTo: ['line', 'scatter', 'bar', 'distribution', 'panels', 'radar', 'grid'], default: { screen: null, journal: 'auto' },
+    appliesTo: ['line', 'scatter', 'bar', 'distribution', 'panels', 'box', 'radar', 'grid'], default: { screen: null, journal: 'auto' },
     help: 'Automatic uses a corner without data, else the space above, and leaves out a legend of one series.',
     choices: pick(
       ['auto', 'Automatic'], ['top', 'Above'], ['bottom', 'Below'], ['right', 'Right'], ['inside-top-left', 'Inside, top left'],

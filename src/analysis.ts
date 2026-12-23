@@ -1,9 +1,10 @@
 /** Portable analysis figures. Every panel uses the same physical X axis.
  * Ranges are supplied by the producer. A missing centre or bound never implies zero. */
-import { check, label, number, readMarker, record, reportColors, type MarkerStyle } from './report-core.js'
+import { check, color, label, number, readMarker, record, reportColors, type MarkerStyle } from './report-core.js'
 import { chartCells, csvRow } from './report-data.js'
 import { pageSettings, readPublication, type Publication, type PublicationTarget } from './publication.js'
 import { readDistribution, type DistributionChart } from './report-distribution.js'
+import { outlierLimit, whiskerRules, type Whiskers } from './report-box.js'
 import { readXYChart, type AxisLabel, type XYChart } from './report-xy.js'
 
 export type Extent = readonly [number, number]
@@ -63,11 +64,26 @@ export type Bins = Metadata & {
   missing: number
   markers?: readonly AxisLabel[]
 }
-export type BoxSummary = { min: number; q1: number; median: number; q3: number; max: number; n: number }
+export type BoxSummary = {
+  /** Ends of the whiskers. `whiskers` on the figure says what they are. */
+  min: number; q1: number; median: number; q3: number; max: number; n: number
+  /** Drawn as a diamond. */
+  mean?: number
+  /** Readings past the whiskers, each drawn as a circle. */
+  outliers?: readonly number[]
+}
 export type Boxes = Metadata & {
   kind: 'box'
   unit: string
-  boxes: readonly { label: string; summary: BoxSummary | null }[]
+  /** Boxes of one label stand together, told apart by the colour of their group. */
+  boxes: readonly { label: string; group?: string; summary: BoxSummary | null }[]
+  whiskers?: Whiskers
+  /** Colours of the groups, in the order in which the groups first appear. */
+  colors?: readonly string[]
+  /** Title of the axis of labels. */
+  labelTitle?: string
+  scale?: 'log'
+  domain?: Extent
 }
 export type Matrix = Metadata & {
   kind: 'matrix'
@@ -301,14 +317,39 @@ export function readAnalysis(input: unknown): AnalysisFigure {
   const boxes = many(data.boxes, 360).map((entry) => {
     const b = record(entry),
       name = label(b.label)
-    if (b.summary === null) return { label: name, summary: null }
+    const group = b.group === undefined ? {} : { group: label(b.group) }
+    if (b.summary === null) return { label: name, ...group, summary: null }
     const v = record(b.summary)
     const [min, q1, median, q3, max] = [v.min, v.q1, v.median, v.q3, v.max].map(finite)
     const n = count(v.n)
     check(n > 0 && min <= q1 && q1 <= median && median <= q3 && q3 <= max, 'invalid five-number summary')
-    return { label: name, summary: { min, q1, median, q3, max, n } }
+    const summary: BoxSummary = { min, q1, median, q3, max, n }
+    if (v.mean !== undefined) summary.mean = finite(v.mean)
+    if (v.outliers !== undefined) {
+      const outliers = many(v.outliers, outlierLimit, 0).map(finite)
+      check(outliers.length <= n, 'more outliers than readings')
+      if (outliers.length) summary.outliers = outliers
+    }
+    return { label: name, ...group, summary }
   })
-  return { ...meta, kind, unit, boxes }
+  const box: Boxes = { ...meta, kind, unit, boxes }
+  const grouped = boxes.filter((v) => v.group !== undefined).length
+  check(!grouped || grouped === boxes.length, 'give every box a group, or none')
+  check(!grouped || new Set(boxes.map((v) => JSON.stringify([v.label, v.group]))).size === boxes.length, 'two boxes have the same label and group')
+  check(new Set(boxes.map((v) => v.group)).size <= 12, 'up to 12 groups of boxes')
+  if (data.whiskers !== undefined) {
+    check(whiskerRules.includes(data.whiskers as Whiskers), 'whiskers are ' + whiskerRules.join(', '))
+    box.whiskers = data.whiskers as Whiskers
+  }
+  if (data.colors !== undefined) box.colors = many(data.colors, 12, 0).map((v) => color(v))
+  if (data.labelTitle !== undefined) box.labelTitle = label(data.labelTitle)
+  if (data.domain !== undefined) box.domain = extent(data.domain)
+  if (data.scale !== undefined && data.scale !== 'linear') {
+    check(data.scale === 'log', 'the scale of a box plot is linear or log')
+    check(boxes.every(({ summary: v }) => !v || (Math.min(v.min, v.mean ?? v.min, ...(v.outliers ?? [])) > 0)) && (box.domain?.[0] ?? 1) > 0, 'a log axis needs values above zero in every box')
+    box.scale = 'log'
+  }
+  return box
 }
 
 const readings = (f: PlainFigure): number => {
@@ -417,20 +458,16 @@ export function analysisRows(input: AnalysisFigure): (string | number)[][] {
       ]
     case 'matrix':
       return [[a.unit, ...a.columns], ...a.cells.map((r, i) => [a.rows[i], ...r.map((v) => v ?? '')])]
-    case 'box':
+    case 'box': {
+      const grouped = a.boxes.some((v) => v.group !== undefined), means = a.boxes.some((v) => v.summary?.mean !== undefined), outliers = a.boxes.some((v) => v.summary?.outliers)
       return [
-        ['Group', 'Unit', 'Min', 'Q1', 'Median', 'Q3', 'Max', 'n'],
-        ...a.boxes.map(({ label, summary: s }) => [
-          label,
-          a.unit,
-          s?.min ?? '',
-          s?.q1 ?? '',
-          s?.median ?? '',
-          s?.q3 ?? '',
-          s?.max ?? '',
-          s?.n ?? 0,
+        [grouped ? 'Label' : 'Group', ...(grouped ? ['Group'] : []), 'Unit', 'Min', 'Q1', 'Median', 'Q3', 'Max', 'n', ...(means ? ['Mean'] : []), ...(outliers ? ['Past the whiskers'] : [])],
+        ...a.boxes.map(({ label, group = '', summary: s }) => [
+          label, ...(grouped ? [group] : []), a.unit, s?.min ?? '', s?.q1 ?? '', s?.median ?? '', s?.q3 ?? '', s?.max ?? '', s?.n ?? 0,
+          ...(means ? [s?.mean ?? ''] : []), ...(outliers ? [s?.outliers?.join(' ') ?? ''] : []),
         ]),
       ]
+    }
     case 'radar':
       return [
         ['Metric', 'Weight', ...a.series.map((s) => s.name)],
