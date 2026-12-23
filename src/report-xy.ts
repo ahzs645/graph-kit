@@ -263,7 +263,7 @@ function parseChart(input: unknown) {
     }
     if (s.hatch !== undefined) {
       result.hatch = readHatch(s.hatch)
-      check(view === 'bar' || result.band || isStacked(result, options), 'hatching needs bars, stacked areas or a band')
+      check(takesHatch(result, options), 'hatching needs bars, stacked areas or a band')
     }
     return result
   })
@@ -329,6 +329,9 @@ export function offLog(series: readonly XYSeries[], o: XYChart['options']) {
 }
 /** Series that are piled into areas: those of a stacked line chart that do not say how they are drawn. */
 export const isStacked = (s: XYSeries, o: XYChart['options']) => !!o.stacked && o.view === 'line' && !s.draw
+
+/** Whether a series has an area that lines can fill. */
+export const takesHatch = (s: XYSeries, o: XYChart['options']) => o.view === 'bar' || !!s.band || isStacked(s, o)
 
 /** What the parts of a chart ask of each other. */
 function checkAxes(spec: XYChart) {

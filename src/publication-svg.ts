@@ -420,6 +420,10 @@ export function figureFindings(figure: Source, options: CheckOptions, font?: Rep
 /** A split chart is drawn as the grid it stands for. */
 function splitArt({ grid, notes }: ReturnType<typeof splitChart>, font?: ReportFont): ReturnType<typeof compose> {
   const art = compose(grid, font)
+  // The panels are alike, so what holds for several is said once.
+  const all = art.pen.found, once = all.filter((v, i) => all.findIndex((o) => o.rule === v.rule && o.message === v.message) === i)
+  for (const v of once) if (all.filter((o) => o.rule === v.rule && o.message === v.message).length > 1) delete v.panel
+  all.splice(0, all.length, ...once)
   for (const note of notes) art.pen.tell('advice', 'few-readings', note)
   return art
 }
