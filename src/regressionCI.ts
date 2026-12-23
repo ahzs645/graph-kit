@@ -1,11 +1,11 @@
-import { quantileSorted, york, regressionSamples, type RegressionStats } from './stats.js'
+import { originFit, quantileSorted, york, regressionSamples, type RegressionStats } from './stats.js'
 import type { Estimator } from './regressionMethods.js'
 
 export interface FitCI {
   slope: [number, number]; intercept: [number, number]
   draws: [number, number][]; description: string
 }
-const cache = new WeakMap<RegressionStats, Map<Estimator, FitCI | null>>()
+const cache = new WeakMap<RegressionStats, Map<Estimator | 'origin', FitCI | null>>()
 /** the 2.5 and 97.5 percentiles from one sort (a typed array sorts numerically and fast) */
 function interval95(values: Float64Array): [number, number] {
   values.sort()
@@ -19,13 +19,13 @@ export function monthBlocks(rows: { site?: string; date?: string | null }[]): st
  * Resample complete x/y/uncertainty tuples; month blocks stay intact within site.
  * Saved coefficient-only summaries cannot provide a joint line distribution.
  */
-export function confidence(stats: RegressionStats | null, method: Estimator): FitCI | null {
+export function confidence(stats: RegressionStats | null, method: Estimator | 'origin'): FitCI | null {
   if (!stats) return null
   let byMethod = cache.get(stats)
   if (!byMethod) { byMethod = new Map(); cache.set(stats, byMethod) }
   if (byMethod.has(method)) return byMethod.get(method)!
   const source = regressionSamples.get(stats)
-  const fittedSlope = method === 'ols' ? stats.slope : method === 'deming' ? stats.demingSlope : stats.yorkSlope
+  const fittedSlope = method === 'ols' ? stats.slope : method === 'deming' ? stats.demingSlope : method === 'york' ? stats.yorkSlope : source && originFit(source.x, source.y)?.slope
   if (!source || stats.n < 8 || fittedSlope == null || !Number.isFinite(fittedSlope)) { byMethod.set(method, null); return null }
   const { x, y, opts } = source
   const strata = new Map<string, Map<string, number[]>>()
@@ -64,6 +64,10 @@ export function confidence(stats: RegressionStats | null, method: Estimator): Fi
       const pick = (f: (i: number) => number) => Array.from(indices, f)
       const fit = york(pick(i => x[i]), pick(i => y[i]), pick(i => opts.sigmaX?.[i] ?? 1), pick(i => opts.sigmaY?.[i] ?? Math.sqrt(lambda)))
       m = fit?.slope; c = fit?.intercept
+    } else if (method === 'origin') {
+      let xx = 0, xy = 0
+      for (const i of indices) { xx += x[i] * x[i]; xy += x[i] * y[i] }
+      m = xy / xx; c = 0
     } else {
       let sx = 0, sy = 0
       for (const i of indices) { sx += x[i]; sy += y[i] }

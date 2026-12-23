@@ -1,6 +1,7 @@
 import { readMarker, labelBody, shownLength, grouped, niceRange, niceTicks, outlinedLabel, type ReportFont, check, color, escape, frameOptions, label, number, px, readStyle, record, renderSeriesLine, reportLimits, seriesStyle } from './report-core.js'
 import type { FrameOptions, MarkerStyle, Point, SeriesStyle } from './report-core.js'
 import { plainText } from './rich-text.js'
+import { readFit, type FitLayer } from './report-fit.js'
 import { readPublication, type Publication } from './publication.js'
 
 export type AxisLabel = { value: number; label: string }
@@ -12,6 +13,8 @@ export interface XYSeries extends SeriesStyle, MarkerStyle {
   /** One for each point, in the units of the axis. */
   xErrors?: ErrorBar[]
   yErrors?: ErrorBar[]
+  /** A straight line through the points of a scatter series. */
+  fit?: FitLayer
   /** One colour per bar, in point order. The series colour fills in for any left out. */
   colors?: string[]
 }
@@ -120,6 +123,7 @@ function parseChart(input: unknown) {
       return [p[0], p[1]]
     })
     const result: XYSeries = { ...readStyle(s), ...readMarker(s), points, ...readErrors(s, points.length, options) }
+    if (s.fit !== undefined) result.fit = readFit(s.fit, result, view)
     if (s.colors !== undefined) {
       check(Array.isArray(s.colors) && s.colors.length <= points.length, 'more colours than points')
       result.colors = s.colors.map(color)

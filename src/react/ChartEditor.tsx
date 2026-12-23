@@ -15,6 +15,9 @@ import {
   type XYChart,
   type XYSeries,
   crossPlot,
+  fitBoxes,
+  fitMethods,
+  type FitLayer,
   markerShapes,
   type MarkerShape,
   type MarkerStyle,
@@ -134,7 +137,8 @@ export function ChartStyleFields({ chart, onChange }: Editable) {
     for (const key of Object.keys(options) as (keyof Options)[]) if (options[key] === undefined) delete options[key]
     // A setting such as equal axes does not survive a change to bars.
     const publication = chart.publication && publicationFor(options.view, chart.publication)
-    onChange({ ...chart, options, ...(publication ? { publication } : {}) })
+    const series = options.view === 'scatter' ? chart.series : chart.series.map(({ fit: _, ...s }) => s)
+    onChange({ ...chart, series, options, ...(publication ? { publication } : {}) })
   }
   const numeric = (key: keyof Options, name: string, min?: number, max?: number) => (
     <label>
@@ -595,6 +599,60 @@ function MarkerFields({ value, edit, none }: { value: MarkerStyle; edit: (v: Mar
   )
 }
 
+const fitNames: Record<FitLayer['method'], string> = {
+  ols: 'Least squares (OLS)', deming: 'Deming', york: 'York, from the error bars', origin: 'OLS through the origin',
+}
+function FitFields({ fit, edit }: { fit?: FitLayer; edit: (fit?: FitLayer) => void }) {
+  return (
+    <>
+      <label>
+        Fitted line
+        <select
+          value={fit?.method ?? ''}
+          onChange={(e) => {
+            const { lambda: _, ...rest } = fit ?? {}
+            edit(e.target.value ? { ...rest, method: e.target.value as FitLayer['method'] } : undefined)
+          }}
+        >
+          <option value="">None</option>
+          {fitMethods.map((m) => (
+            <option key={m} value={m}>
+              {fitNames[m]}
+            </option>
+          ))}
+        </select>
+      </label>
+      {fit?.method === 'deming' && (
+        <label title="Variance of the Y error divided by variance of the X error">
+          λ, Y error variance ÷ X error variance
+          <input type="number" min={0} step="any" placeholder="1" value={fit.lambda ?? ''} onChange={(e) => edit({ ...fit, lambda: e.target.value ? Number(e.target.value) : undefined })} />
+        </label>
+      )}
+      {fit && (
+        <>
+          <label>
+            Statistics
+            <select value={fit.box === false ? 'none' : (fit.box ?? '')} onChange={(e) => edit({ ...fit, box: e.target.value === 'none' ? false : ((e.target.value || undefined) as FitLayer['box']) })}>
+              <option value="">In a free corner</option>
+              {fitBoxes.map((b) => (
+                <option key={b} value={b}>
+                  {b.replace('inside-', '').replace('-', ' ').replace(/^./, (c) => c.toUpperCase())}
+                </option>
+              ))}
+              <option value="none">Hidden</option>
+            </select>
+          </label>
+          <label>
+            <span>
+              <input type="checkbox" checked={!!fit.band} onChange={(e) => edit({ ...fit, band: e.target.checked || undefined })} /> 95 % band
+            </span>
+          </label>
+        </>
+      )}
+    </>
+  )
+}
+
 export function ChartSeriesFields({ chart, onChange, palette }: Editable & { palette?: readonly string[] }) {
   const set = (series: XYSeries[]) => onChange({ ...chart, series })
   const style = (s: XYSeries, i: number) => seriesStyle({ ...s, color: s.color ?? palette?.[i % palette.length] }, i)
@@ -636,6 +694,7 @@ export function ChartSeriesFields({ chart, onChange, palette }: Editable & { pal
             {chart.options.view !== 'bar' && (
               <MarkerFields value={s} edit={patch} none={chart.options.view === 'line'} />
             )}
+            {chart.options.view === 'scatter' && <FitFields fit={s.fit} edit={(fit) => patch({ fit })} />}
             <Button action={() => patch({ color: undefined, colors: undefined, dash: undefined, marker: undefined, open: undefined })}>Default</Button>
             <Button action={() => patch({ hidden: s.hidden ? undefined : true })}>{s.hidden ? 'Show' : 'Hide'}</Button>
             <Button disabled={i === 0} action={() => move(i - 1)}>

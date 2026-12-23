@@ -230,7 +230,25 @@ The width suggestions are starting points. Check your journal's own instructions
 
 An XY series takes `yErrors` and `xErrors` with one entry for each point: a distance either side, a pair `[below, above]`, or null for none. Automatic ranges include them. They work on lines, scatter plots and, for Y, on bars that stand side by side. In a panels figure use `band`, `range` and `marksOnly` for Y intervals. CSV and the data table give the lower and upper ends. In the editor, paste a third column for the Y error, or four columns for X, Y, X error and Y error.
 
-`marker` is `circle`, `square`, `triangle` or `diamond`, and `open: true` outlines it. Both work on XY series and on the series of a panels figure. An XY line shows markers only when it has a `marker`. A chart that uses error bars or markers is drawn by the publication renderer even without a `publication` object, in the screen style at the chart's own size.
+`marker` is `circle`, `square`, `triangle` or `diamond`, and `open: true` outlines it. Both work on XY series and on the series of a panels figure. An XY line shows markers only when it has a `marker`. A chart that uses error bars, markers or a fit is drawn by the publication renderer even without a `publication` object, in the screen style at the chart's own size.
+
+### Fitted lines
+
+Give a scatter series a `fit` to draw a line through its points over their X range, with a box of statistics.
+
+```ts
+{ name: 'Filters', points, fit: { method: 'deming', lambda: 2.5, band: true } }
+```
+
+| Setting | Meaning |
+| --- | --- |
+| `method` | `ols`, `deming`, `york`, or `origin` for least squares through zero |
+| `lambda` | For `deming`: variance of the Y error ÷ variance of the X error. The default of 1 is orthogonal regression |
+| `band` | Shade the 95 % confidence band of the line |
+| `box` | A corner such as `inside-top-left`, or `false`. The default is a corner clear of the data, or the emptiest |
+| `show` | Any of `equation`, `ci`, `r2`, `rmse`, `n` and `method`. All by default |
+
+York needs `xErrors` and `yErrors` above zero for every point, the same on both sides, and reads them as one standard deviation with no correlation between X and Y. The numbers come from the `stats` and `regressionCI` modules. Intervals and bands are percentiles of 500 bootstrap resamples of whole points, which takes the points as independent, and they need 8 points. For daily series with month-to-month persistence they are too narrow. R² is the squared correlation, whichever line is drawn, except through the origin, where it is 1 − RSS/Σy² and marked as uncentred. RMSE is the vertical distance from the drawn line, over n. The fit uses every point of the series, also those outside the axis limits. `seriesFit(series)` returns the numbers, to quote the same values in the text.
 
 ### Subscripts, superscripts and italics
 

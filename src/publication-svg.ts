@@ -6,11 +6,15 @@ import type { PlotArea } from './profile.js'
 import { isPublication, publicationTarget, publicationValue, type Publication, type PublicationLegend } from './publication.js'
 import { type MarkerShape, check, clippedPath, escape, grouped, niceRange, niceTicks, seriesStyle, type Point, type ReportFont } from './report-core.js'
 import { project, type DistributionChart } from './report-distribution.js'
+import { fitBand, fitText, seriesFit } from './report-fit.js'
 import { drawText, textWidth, wrapText, type Type } from './report-text.js'
 import { plainText } from './rich-text.js'
 import { errorEnds, ranges, type XYChart } from './report-xy.js'
 
 type Source = XYChart | DistributionChart | AnalysisFigure
+type Corner = 'inside-top-left' | 'inside-top-right' | 'inside-bottom-right' | 'inside-bottom-left'
+const corners: Corner[] = ['inside-top-left', 'inside-top-right', 'inside-bottom-right', 'inside-bottom-left']
+type Area = { x: number; y: number; w: number; h: number }
 type Tick = { value: number; label: string }
 interface Axis {
   lo: number
@@ -53,6 +57,8 @@ interface Frame {
   /** Plot area width over height when nothing else decides it. */
   shape: number
   grid: { x: boolean; y: boolean }
+  /** Paragraphs of statistics for a corner of the plot. */
+  boxes?: { spot: Corner | 'auto'; blocks: string[][] }[]
   /** Room between the plot and its tick labels. */
   strip?: number
   paint: (at: Box, pen: Pen) => void
@@ -380,12 +386,33 @@ function layout(frames: Frame[], figure: Source, p: Publication, s: Style, type:
     const right = at.left + pw, bottom = at.top + ph
     return { left: at.left, right, top: at.top, bottom, x: scale(f.x, at.left, right), y: scale(f.y, bottom, at.top) }
   }
-  const corner = (rows: ReturnType<typeof legendRows>, spot: string, b: Box) => {
+  const corner = (w: number, h: number, spot: string, b: Box): Area => {
     const pad = tick + size * 0.5
-    return [
-      spot.endsWith('left') ? b.left + pad : b.right - pad - rows.width,
-      spot.includes('top') ? b.top + pad : b.bottom - pad - rows.height,
-    ] as const
+    return { x: spot.endsWith('left') ? b.left + pad : b.right - pad - w, y: spot.includes('top') ? b.top + pad : b.bottom - pad - h, w, h }
+  }
+  const margin = size * 0.4 + s.marker / 2
+  const count = (busy: Point[], a: Area) => busy.filter(([u, v]) => u > a.x - margin && u < a.x + a.w + margin && v > a.y - margin && v < a.y + a.h + margin).length
+  const meets = (a: Area, c: Area) => a.x < c.x + c.w + size * 0.4 && c.x < a.x + a.w + size * 0.4 && a.y < c.y + c.h + size * 0.4 && c.y < a.y + a.h + size * 0.4
+  const insideLegend = (f: Frame, spot: PublicationLegend, b: Box) => {
+    const rows = legendRows(f.entries, (b.right - b.left) * 0.6, true, type)
+    return { rows, at: corner(rows.width, rows.height, spot, b) }
+  }
+
+  /** Give each box of statistics its corner. An automatic one takes a corner without data, else the emptiest. */
+  function placeBoxes(f: Frame, b: Box, busy: Point[], taken: Area[]) {
+    return [...(f.boxes ?? [])].sort((p, q) => Number(p.spot === 'auto') - Number(q.spot === 'auto')).map(({ spot, blocks }) => {
+      const room = (b.right - b.left) * 0.6
+      const lines = blocks.flatMap((block, i) => [...(i ? [''] : []), ...block.flatMap((t) => wrapText(t, room, type))])
+      const w = Math.min(room, Math.max(...lines.map((t) => textWidth(t, type)))), h = lines.length * size * 1.2 + size * 0.2
+      const options = (spot === 'auto' ? corners : [spot]).map((c) => {
+        const at = corner(w, h, c, b)
+        for (const t of taken) if (meets(at, t)) at.y = c.includes('top') ? t.y + t.h + size * 0.6 : t.y - h - size * 0.6
+        return { at, busy: count(busy, at) + (at.y < b.top || at.y + h > b.bottom ? 1e9 : 0) }
+      })
+      const { at } = options.reduce((best, o) => (o.busy < best.busy ? o : best))
+      taken.push(at)
+      return { at, lines }
+    })
   }
 
   // First without the automatic legends, to find a corner the data leaves free.
@@ -397,14 +424,12 @@ function layout(frames: Frame[], figure: Source, p: Publication, s: Style, type:
     const b = area(frames[i], { left: 0, top: 0 }, { pw, ph })
     const probe = new Pen(s, type)
     frames[i].paint(b, probe)
-    const rows = legendRows(frames[i].entries, pw * 0.6, true, type)
-    if (rows.height > ph * 0.45) return 'top'
-    const clear = (['inside-top-left', 'inside-top-right', 'inside-bottom-right', 'inside-bottom-left'] as const).find((spot) => {
-      const [x, y] = corner(rows, spot, b)
-      const m = size * 0.4 + s.marker / 2
-      return !probe.busy.some(([u, v]) => u > x - m && u < x + rows.width + m && v > y - m && v < y + rows.height + m)
-    })
-    return clear ?? 'top'
+    const taken: Area[] = []
+    placeBoxes(frames[i], b, probe.busy, taken)
+    return corners.find((spot) => {
+      const { at } = insideLegend(frames[i], spot, b)
+      return at.h <= ph * 0.45 && !count(probe.busy, at) && !taken.some((t) => meets(at, t))
+    }) ?? 'top'
   })
   const { plans, sizes } = auto ? size2(spots) : trial
 
@@ -420,6 +445,7 @@ function layout(frames: Frame[], figure: Source, p: Publication, s: Style, type:
     if (spots[i] === 'top') drawLegend(pen, q.band!, b.left, top + (q.label || f.heading ? size * 1.5 : 0))
     if (f.grid.x) for (const t of q.x.ticks) pen.line(b.x(t.value), b.top, b.x(t.value), b.bottom, s.faint)
     if (f.grid.y) for (const t of q.y.ticks) pen.line(b.left, b.y(t.value), b.right, b.y(t.value), s.faint)
+    pen.busy = []
     f.paint(b, pen)
     border(pen, f, q, b, tick)
     q.x.ticks.forEach((t, j) => {
@@ -438,11 +464,17 @@ function layout(frames: Frame[], figure: Source, p: Publication, s: Style, type:
     q.yTitle.forEach((l, k) => pen.text(l, inset + titleSize * (0.85 + k * 1.2), (b.top + b.bottom) / 2, { size: titleSize, angle: -90, room: b.bottom - b.top }))
     if (spots[i] === 'bottom') drawLegend(pen, q.band!, b.left, b.bottom + q.legendAt)
     if (spots[i] === 'right') drawLegend(pen, q.side!, b.right + size * 0.8, b.top)
+    const taken: Area[] = []
+    const patch = ({ x, y, w, h }: Area) => pen.rect(x - size * 0.25, y - size * 0.1, w + size * 0.5, h + size * 0.2, paper, 0.8)
     if (spots[i].startsWith('inside')) {
-      const rows = legendRows(f.entries, (b.right - b.left) * 0.6, true, type)
-      const [x, y] = corner(rows, spots[i], b)
-      pen.rect(x - size * 0.25, y - size * 0.1, rows.width + size * 0.5, rows.height + size * 0.2, paper, 0.8)
-      drawLegend(pen, rows, x, y)
+      const { rows, at } = insideLegend(f, spots[i], b)
+      taken.push(at)
+      patch(at)
+      drawLegend(pen, rows, at.x, at.y)
+    }
+    for (const { at, lines } of placeBoxes(f, b, pen.busy, taken)) {
+      patch(at)
+      lines.forEach((t, k) => pen.text(t, at.x, at.y + size * (0.95 + k * 1.2), { anchor: 'start', room: at.w + 0.01 }))
     }
     if (figure.kind === 'panels') plots.push({ left: b.left, right: b.right, top: b.top, bottom: b.bottom, domain: [f.x.lo, f.x.hi] })
     top = b.bottom + q.below + (i + 1 < frames.length ? size * 1.2 : 0)
@@ -616,6 +648,15 @@ function xyFrame(chart: XYChart, p: Publication, s: Style, pen: Pen): Frame {
     const { color, dash } = seriesStyle(v, series.indexOf(v))
     return { color, dash: pen.dash(dash) }
   })
+  const fits = visible.flatMap((v, i) => (v.fit ? [{ v, fit: v.fit, color: styles[i].color, result: seriesFit(v) }] : []))
+  // Fits that share a corner share a box, each under the name of its series.
+  const boxes = new Map<Corner | 'auto', string[][]>()
+  for (const { v, fit, result } of fits) {
+    const text = fit.box === false ? [] : fitText(fit, result)
+    if (!text.length) continue
+    const spot = fit.box || 'auto'
+    boxes.set(spot, [...(boxes.get(spot) ?? []), fits.length > 1 ? [v.name, ...text] : text])
+  }
   const refs = referenceLines(p, s, pen)
   const across = flip ? y : x, up = flip ? x : y
   const grid = p.grid ? p.grid === 'major' : p.preset !== 'journal' && !!o.grid
@@ -659,14 +700,26 @@ function xyFrame(chart: XYChart, p: Publication, s: Style, pen: Pen): Frame {
 
   return {
     x: across, y: up, shape: 1.5, grid: { x: grid && !across.category, y: grid && !up.category },
+    boxes: [...boxes].map(([spot, blocks]) => ({ spot, blocks })),
     entries: [
-      ...visible.map((v, i): Entry => ({ label: v.name, color: styles[i].color, dash: styles[i].dash, mark: bars ? 'bar' : o.view === 'line' ? 'line' : 'dot', dots: !!v.marker, shape: v.marker, open: v.open })),
+      ...visible.map((v, i): Entry => ({ label: v.name, color: styles[i].color, dash: v.fit ? '' : styles[i].dash, mark: bars ? 'bar' : o.view === 'line' || v.fit ? 'line' : 'dot', dots: !!v.marker || !!v.fit, shape: v.marker, open: v.open })),
       ...refs.entries,
     ],
     paint(b, pen) {
       if (bars) drawBars(b, pen)
       else {
         refs.draw(b, pen, x)
+        const spans = fits.map((f) => {
+          const xs = f.v.points.map((t) => t[0])
+          const from = Math.max(x.lo, xs.reduce((a, v) => Math.min(a, v), Infinity)), to = Math.min(x.hi, xs.reduce((a, v) => Math.max(a, v), -Infinity))
+          return { ...f, from, to }
+        })
+        for (const { fit, result, color, from, to } of spans) {
+          if (!fit.band || to <= from) continue
+          const held = (v: number) => b.y(Math.max(y.lo, Math.min(y.hi, v)))
+          const band = fitBand(result, from, to)
+          pen.area([...band.map(([u, low]): Point => [b.x(u), held(low)]), ...band.map(([u, , high]): Point => [b.x(u), held(high)]).reverse()], color, 0.18)
+        }
         let marks = 0
         const inside = ([u, v]: Point) => u >= b.left - 0.01 && u <= b.right + 0.01 && v >= b.top - 0.01 && v <= b.bottom + 0.01
         visible.forEach((v, i) => {
@@ -688,6 +741,8 @@ function xyFrame(chart: XYChart, p: Publication, s: Style, pen: Pen): Frame {
           }
           if (v.marker) dots(points)
         })
+        for (const { result: r, color, from, to } of spans)
+          if (to > from) pen.path([from, to].map((v): Point => [b.x(v), b.y(r.slope * v + r.intercept)]), b, color)
         check(marks, 'no measurements inside the selected range')
       }
       const notes = o.annotations ?? []
@@ -1004,7 +1059,7 @@ function radarArt(a: Radar, p: Publication, s: Style, pen: Pen) {
 /** Whether this renderer draws a figure: it has settings for print, or marks that only this renderer has. */
 export const printed = (figure: Source): boolean =>
   isPublication(figure.publication) ||
-  (figure.kind === 'xy' && figure.series.some((s) => s.marker || s.open || s.xErrors || s.yErrors)) ||
+  (figure.kind === 'xy' && figure.series.some((s) => s.marker || s.open || s.xErrors || s.yErrors || s.fit)) ||
   (figure.kind === 'panels' && figure.panels.some((q) => q.series.some((s) => s.marker || s.open)))
 
 /** Draw a validated figure at its printed size. The SVG says how wide it is in millimetres, and its plain
