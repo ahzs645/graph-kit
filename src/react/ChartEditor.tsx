@@ -14,6 +14,15 @@ import {
   svgDataUrl,
   type XYChart,
   type XYSeries,
+  crossPlot,
+  isCrossPlot,
+  publicationFieldsFor,
+  publicationFor,
+  publicationTarget,
+  type Publication,
+  type PublicationAspect,
+  type PublicationField,
+  type ReferenceLine,
 } from '../report.js'
 import { printPages, type WritePdf, type FigurePage } from '../print.js'
 import { rasterizeSvg } from '../report-browser.js'
@@ -119,7 +128,9 @@ export function ChartStyleFields({ chart, onChange }: Editable) {
   function change(patch: Partial<Options>) {
     const options = { ...o, ...patch }
     for (const key of Object.keys(options) as (keyof Options)[]) if (options[key] === undefined) delete options[key]
-    onChange({ ...chart, options })
+    // A setting such as equal axes does not survive a change to bars.
+    const publication = chart.publication && publicationFor(options.view, chart.publication)
+    onChange({ ...chart, options, ...(publication ? { publication } : {}) })
   }
   const numeric = (key: keyof Options, name: string, min?: number, max?: number) => (
     <label>
@@ -376,6 +387,183 @@ export function ChartStyleFields({ chart, onChange }: Editable) {
   )
 }
 
+/** Controls for a figure's printed form, for use beside a host's own chart fields. They come from publicationFields. */
+export function PublicationFields<F extends Figure>({ chart, onChange }: { chart: F; onChange: (chart: F) => void }) {
+  const target = publicationTarget(chart)
+  const p: Publication = chart.publication ?? {}
+  const preset = p.preset ?? 'screen'
+  function set(next: Publication, extra: Partial<F> = {}) {
+    const { publication: _, ...rest } = { ...chart, ...extra }
+    const entries = Object.entries(next).filter(([, v]) => v !== undefined)
+    onChange((entries.length ? { ...rest, publication: Object.fromEntries(entries) } : rest) as F)
+  }
+  const number = (name: string, value: number | undefined, edit: (v: number | undefined) => void, more = {}) => (
+    <label>
+      {name}
+      <input
+        type="number"
+        step="any"
+        placeholder="Auto"
+        value={value ?? ''}
+        onChange={(e) => edit(e.target.value ? Number(e.target.value) : undefined)}
+        {...more}
+      />
+    </label>
+  )
+  const pairs = target === 'line' || target === 'scatter' || target === 'panels'
+
+  function control(f: PublicationField) {
+    const value = p[f.key]
+    const patch = (v: unknown) => set({ ...p, [f.key]: v })
+    const own = f.default[preset]
+    const name = f.label + (f.unit ? ` (${f.unit})` : '')
+    if (f.control === 'number')
+      return (
+        <div key={f.key} style={{ display: 'contents' }}>
+          {number(name, value as number | undefined, patch, {
+            min: f.min, max: f.max, title: f.help, placeholder: own === null ? 'Auto' : String(own),
+            ...(f.suggestions ? { list: 'gk-' + f.key } : {}),
+          })}
+          {f.suggestions && (
+            <datalist id={'gk-' + f.key}>
+              {f.suggestions.map((s) => (
+                <option key={s.value} value={s.value} label={s.label} />
+              ))}
+            </datalist>
+          )}
+        </div>
+      )
+    if (f.control === 'text')
+      return (
+        <label key={f.key} title={f.help}>
+          {name}
+          <input maxLength={f.maxLength} placeholder={own === null ? '' : String(own)} value={(value as string) ?? ''} onChange={(e) => patch(e.target.value || undefined)} />
+        </label>
+      )
+    if (f.control === 'toggle')
+      return (
+        <label key={f.key} title={f.help}>
+          <span>
+            <input type="checkbox" checked={(value ?? own) === true} onChange={(e) => patch(e.target.checked)} /> {name}
+          </span>
+        </label>
+      )
+    if (f.control === 'choice')
+      return (
+        <label key={f.key} title={f.help}>
+          {name}
+          <select value={(value as string) ?? ''} onChange={(e) => patch(e.target.value || undefined)}>
+            <option value="">Default · {f.choices!.find((c) => c.value === own)?.label ?? 'as the chart'}</option>
+            {f.choices!.map((c) => (
+              <option key={c.value} value={c.value}>
+                {c.label}
+              </option>
+            ))}
+          </select>
+        </label>
+      )
+    if (f.control === 'aspect') {
+      const aspect = p.aspect ?? { mode: 'free' as const }
+      return (
+        <div key={f.key} style={{ display: 'contents' }}>
+          <label title={f.help}>
+            {name}
+            <select
+              value={aspect.mode}
+              onChange={(e) => {
+                const mode = e.target.value as PublicationAspect['mode']
+                patch(mode === 'free' ? undefined : mode === 'equal' ? { mode } : { mode, ratio: 'ratio' in aspect ? aspect.ratio : 1 })
+              }}
+            >
+              {f.choices!.map((c) => (
+                <option key={c.value} value={c.value}>
+                  {c.label}
+                </option>
+              ))}
+            </select>
+          </label>
+          {'ratio' in aspect &&
+            number(aspect.mode === 'panel' ? 'Width ÷ height' : 'Y unit ÷ X unit', aspect.ratio || undefined, (ratio) => patch({ ...aspect, ratio: ratio ?? 0 }), {
+              step: f.step, placeholder: '1.5', ...(aspect.mode === 'panel' ? { min: f.min, max: f.max } : { step: 'any', min: 0 }),
+            })}
+        </div>
+      )
+    }
+    return null
+  }
+  const lines = p.referenceLines ?? []
+  const setLines = (next: ReferenceLine[]) => set({ ...p, referenceLines: next.length ? next : undefined })
+  const fields = publicationFieldsFor(target)
+  const groups = [
+    ['page', 'Page'],
+    ['shape', 'Shape'],
+    ['axes', 'Frame, ticks and grid'],
+    ['style', 'Type, lines and legend'],
+  ] as const
+  return (
+    <Surface>
+      <details open={!!chart.publication}>
+        <summary>Publication figure</summary>
+        <div className="gk-row">
+          {pairs && (
+            <Button
+              disabled={isCrossPlot(p)}
+              action={() => set(crossPlot(p), chart.kind === 'xy' && target === 'line' ? ({ options: { ...chart.options, view: 'scatter', maxGap: undefined } } as Partial<F>) : {})}
+            >
+              1:1 cross plot
+            </Button>
+          )}
+          <Button disabled={preset === 'journal'} action={() => set({ ...p, preset: 'journal' })}>
+            Journal style
+          </Button>
+          <Button disabled={!chart.publication} action={() => set({})}>
+            Clear
+          </Button>
+        </div>
+        {groups.map(([group, title]) => (
+          <fieldset key={group} style={{ minWidth: 0, border: 0, padding: 0, margin: 0 }}>
+            <legend>{title}</legend>
+            <div className="gk-row">{fields.filter((f) => f.group === group).map(control)}</div>
+          </fieldset>
+        ))}
+        {pairs && (
+          <>
+            {lines.map((l, i) => {
+              const edit = (v: Partial<ReferenceLine>) => setLines(lines.map((old, j) => (j === i ? { ...old, ...v } : old)))
+              return (
+                <div className="gk-row" key={i}>
+                  {number('Slope', l.slope, (slope) => edit({ slope: slope ?? 0 }))}
+                  {number('Intercept', l.intercept, (intercept) => edit({ intercept }), { placeholder: '0' })}
+                  <label>
+                    Line label
+                    <input maxLength={200} value={l.label ?? ''} onChange={(e) => edit({ label: e.target.value || undefined })} />
+                  </label>
+                  <label>
+                    Line style
+                    <select value={l.dash ?? '4 3'} onChange={(e) => edit({ dash: e.target.value })}>
+                      <option value="">Solid</option>
+                      <option value="4 3">Dashed</option>
+                      <option value="1 2">Dotted</option>
+                    </select>
+                  </label>
+                  <label>
+                    Line colour
+                    <input type="color" value={l.color ?? '#000000'} onChange={(e) => edit({ color: e.target.value })} />
+                  </label>
+                  <Button action={() => setLines(lines.filter((_, j) => j !== i))}>Remove line</Button>
+                </div>
+              )
+            })}
+            <Button disabled={lines.length >= 8} action={() => setLines([...lines, { slope: 1 }])}>
+              Add a sloped line
+            </Button>
+          </>
+        )}
+      </details>
+    </Surface>
+  )
+}
+
 export function ChartSeriesFields({ chart, onChange, palette }: Editable & { palette?: readonly string[] }) {
   const set = (series: XYSeries[]) => onChange({ ...chart, series })
   const style = (s: XYSeries, i: number) => seriesStyle({ ...s, color: s.color ?? palette?.[i % palette.length] }, i)
@@ -524,8 +712,12 @@ export function ChartEditor({
   applyLabel = 'Apply chart',
   writePdf,
   pages = printPages,
+  toolbar,
 }: {
   initial: Figure
+  /** Host controls under the preview. They get the figure as edited so far. A change is previewed, checked and
+   * undone by Reset chart, as one made with the built-in fields. */
+  toolbar?: (figure: Figure, change: (next: Figure) => void) => ReactNode
   writePdf?: WritePdf
   pages?: (figure: Figure) => FigurePage[]
   render?: (chart: Figure) => string
@@ -558,6 +750,7 @@ export function ChartEditor({
     }
   }
   const { spec, svg } = plot
+  const printed = svg && /^<svg[^>]* data-width-mm="([\d.]+)" data-height-mm="([\d.]+)"/.exec(svg)
 
   return (
     <Surface>
@@ -570,7 +763,13 @@ export function ChartEditor({
             src={svgDataUrl(svg)}
           />
         )}
+        {printed && (
+          <p>
+            Prints at {printed[1]} × {printed[2]} mm
+          </p>
+        )}
         {plot.error && <p role="status">{plot.error}</p>}
+        {toolbar?.(chart, setChart)}
         <div className="gk-row">
           {spec && svg && (
             <>
@@ -655,6 +854,7 @@ export function ChartEditor({
         ) : (
           <AnalysisFields figure={chart} change={setChart} />
         )}
+        <PublicationFields chart={chart} onChange={setChart} />
         {spec && <ChartTable chart={spec} />}
       </fieldset>
     </Surface>
@@ -662,7 +862,7 @@ export function ChartEditor({
 }
 
 /** Edit presentation separately from observations, ranges, counts and weights. */
-function AnalysisFields({ figure: f, change }: { figure: Exclude<Figure, XYChart>; change: (v: Figure) => void }) {
+export function AnalysisFields({ figure: f, change }: { figure: Exclude<Figure, XYChart>; change: (v: Figure) => void }) {
   const input = (name: string, value: string | undefined, edit: (v: string) => void) => (
     <label>
       {name}

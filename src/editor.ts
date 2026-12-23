@@ -7,6 +7,7 @@ import {
   type XYSeries,
   reportLimits,
   pasteXYSeries,
+  publicationFor,
 } from './report.js'
 import { check, record } from './report-core.js'
 
@@ -58,7 +59,8 @@ export function categorySheet(chart: XYChart, text: string): XYChart {
   })
   const options = { ...chart.options, view: 'bar' as const, xLabel: axis, categories }
   for (const key of ['maxGap', 'xTicks', 'xStep', 'xMin', 'xMax', 'annotations'] as const) delete options[key]
-  return readXYChart({ kind: 'xy', version: 1, options, series })
+  const publication = chart.publication && publicationFor('bar', chart.publication)
+  return readXYChart({ kind: 'xy', version: 1, options, series, publication })
 }
 
 /** Replacing measurements invalidates provenance. Clear any previous instrument attribution. */

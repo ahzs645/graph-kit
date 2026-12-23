@@ -130,11 +130,9 @@ export function moveSeries<T extends SeriesStyle>(series: T[], from: number, to:
 export const px = (n: number) => String(Math.round(n * 10) / 10)
 export const escape = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')
 
-/** A line in pixel coordinates for a custom frame. Intersect each segment with the
+/** Path data for a line, cut at the edges of the box. Intersect each segment with the
  * two axis intervals so the exported image needs no SVG ids or clip references. */
-export function renderSeriesLine(points: Point[], box: PlotBox, stroke: string, dash = ''): string {
-  color(stroke)
-  check(pattern.test(dash), 'invalid dash pattern')
+export function clippedPath(points: readonly Point[], box: PlotBox, place = px): string {
   const commands: string[] = []
   let connected = false
   for (let i = 1; i < points.length; i++) {
@@ -151,11 +149,19 @@ export function renderSeriesLine(points: Point[], box: PlotBox, stroke: string, 
       }
     }
     if (end < start) { connected = false; continue }
-    if (!connected || start > 0) commands.push(`M${px(x + start * dx)} ${px(y + start * dy)}`)
-    commands.push(`L${px(x + end * dx)} ${px(y + end * dy)}`)
+    if (!connected || start > 0) commands.push(`M${place(x + start * dx)} ${place(y + start * dy)}`)
+    commands.push(`L${place(x + end * dx)} ${place(y + end * dy)}`)
     connected = end === 1
   }
-  return commands.length ? `<path d="${commands.join(' ')}" fill="none" stroke="${stroke}" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"${dash ? ` stroke-dasharray="${dash}"` : ''}/>` : ''
+  return commands.join(' ')
+}
+
+/** A line in pixel coordinates for a custom frame. */
+export function renderSeriesLine(points: Point[], box: PlotBox, stroke: string, dash = ''): string {
+  color(stroke)
+  check(pattern.test(dash), 'invalid dash pattern')
+  const d = clippedPath(points, box)
+  return d ? `<path d="${d}" fill="none" stroke="${stroke}" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"${dash ? ` stroke-dasharray="${dash}"` : ''}/>` : ''
 }
 
 /** Optional trusted host functions, never deserialized from chart JSON. */

@@ -185,6 +185,47 @@ const { document } = await renderRecipeWithCharts(compiledRecipe, { plot }, diag
 
 Document Kit retains the SVG alongside its PNG fallback. A worker without a canvas can use a previously rendered image in the recipe's `cachedImage` field. Refresh that image when editing the spec. The [Document Kit diagrams guide](https://github.com/ahzs645/document-kit/blob/main/docs/diagrams.md) covers the recipe syntax.
 
+### Publication figures
+
+Add a `publication` object to any portable figure to draw it at its printed size. Without it the artwork does not change. The `screen` style with no other setting is the same as none.
+
+```ts
+import { crossPlot, renderChartSvg } from '@ahzs645/graph-kit/report'
+
+const svg = renderChartSvg({
+  kind: 'xy', version: 1,
+  series: [{ name: 'Site one', points: [[1.2, 1.4], [3.1, 2.8], [6.4, 6.9]] }],
+  options: { view: 'scatter', width: 900, height: 480, legend: 'bottom', xLabel: 'Method A (µg m⁻³)', yLabel: 'Method B (µg m⁻³)' },
+  publication: crossPlot({ preset: 'journal', widthMm: 83 }),
+})
+```
+
+`crossPlot` sets equal axes and a 1:1 line and keeps the other settings. One unit of the SVG is one point, so 8 pt text prints as 8 pt text. The tag carries `data-width-mm` and `data-height-mm`, and its `width` and `height` are that size in CSS pixels.
+
+| Setting | What it does | Journal default |
+| --- | --- | --- |
+| `preset` | `screen`, or `journal` for black ink, a sans-serif face, a boxed frame, inward ticks and no grid | |
+| `widthMm`, `heightMm` | Printed size. The height is for the free shape only | 83, own shape |
+| `aspect` | `free`, `equal`, `{mode: 'panel', ratio}` for plot width ÷ height, or `{mode: 'units', ratio}` for the drawn length of one Y unit ÷ one X unit | `free` |
+| `referenceLines` | Up to 8 lines of `slope` and `intercept`, with a `label`, `dash` and `color` | |
+| `fontSizePt`, `fontFamily` | All text | 8, Arial |
+| `lineWidthPt`, `markerSizePt` | Data lines and marker diameter. The frame is 0.6 of the line and never under 0.5 pt | 1, 3.5 |
+| `frame`, `ticks`, `minorTicks`, `grid` | `box`, `axes` or `none`; `in`, `out` or `none`; on or off; `major` or `none` | `box`, `in`, off, `none` |
+| `legend` | `auto`, `top`, `bottom`, `right`, `inside-top-left` and the other corners, or `none` | `auto` |
+| `panelLabel` | Such as `(a)`. The letter advances through several panels | |
+| `orientation` | `horizontal` or `vertical` box summaries | `horizontal` |
+| `showTitle` | Print the title, description and source, which journals want in the caption | off |
+
+- **Equal axes and limits.** Each axis works out its range as usual, chosen limits included. Both then use the wider range. So `yMax: 12` alone extends X to 12 too, and `xMin: 0, xMax: 10` with `yMin: -5, yMax: 5` gives -5 to 10 on both. Panels in one figure share the range.
+- **Automatic legend.** It takes the first corner with no data in it, else the space above the plot. One series on its own has no legend. A chart with `legend: 'none'` stays without one.
+- **Where settings apply.** Equal axes, unit ratios and reference lines need a line, scatter or panels figure and are refused on bars, bins and boxes. A style setting with no use in a figure does nothing. `publicationFor(target, publication)` drops both sorts, for example after a change of view.
+- **Labels.** Names wrap, then turn on end. Tick numbers that would touch are left out and their ticks stay. A panel too small for its rows is refused with the reason. Histograms print counts outside the bins on the axis title, and boxes print `n` beside each name. Boxes still show minimum, quartiles and maximum, so say that in the caption.
+- **Panels.** The Y title is the panel's label and unit. Set `yLabel` on a panel to give the title yourself and use the label as a heading.
+
+`publicationFields` describes every setting: its label, help, control, choices, limits, default for each preset and the figures it suits. Build controls from it rather than from a copy of the list. `publicationFieldsFor(publicationTarget(figure))` is the part for one figure, and `readPublication` checks a value against the same limits. In React, `PublicationFields` from `react/ChartEditor` draws those controls and the shared editor includes it.
+
+The width suggestions are starting points. Check your journal's own instructions. PNG files from the editor, and from `rasterizeSvg` without a pixel width, are 600 dots per inch at the printed width.
+
 ### Branded report figures
 
 For grouped bars, set `options.categories` to the ordered labels and use zero-based category indices for X.
@@ -209,8 +250,11 @@ import { blankChart } from '@ahzs645/graph-kit/editor'
 <ChartEditor initial={blankChart()} onApply={(chart, svg) => save(chart, svg)} />
 ```
 
-For existing dialogs use the controlled `ChartStyleFields` and `ChartSeriesFields`
-with `chart` and `onChange`. `OpenChart` accepts a version 1 XY chart or a
+Pass `toolbar={(figure, change) => ...}` to add your own controls under the preview. It gets the figure
+as edited so far.
+
+For existing dialogs use the controlled `ChartStyleFields`, `ChartSeriesFields` and `PublicationFields`
+with `chart` and `onChange`, or `AnalysisFields` with `figure` and `change` for the other kinds. `OpenChart` accepts a version 1 XY chart or a
 `{renderer: "graph-kit", source: chart}` asset. `ChartTable` exposes the original
 values of visible series in a paginated HTML table, including distribution bins.
 CSV and JSON include hidden series. Use the host's `render` and `palette` props

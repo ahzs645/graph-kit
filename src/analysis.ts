@@ -31,6 +31,8 @@ export type Guide = { value: number; label: string; color?: string; dashed?: boo
 export type Panel = {
   label: string
   unit: string
+  /** The Y axis title of a printed figure. The label then heads the panel. Without it the title is the label and unit. */
+  yLabel?: string
   series: readonly Trace[]
   domain?: Extent
   references?: readonly Guide[]
@@ -175,6 +177,7 @@ export function readAnalysis(input: unknown): AnalysisFigure {
         'each panel needs a visible series',
       )
       const panel: Panel = { label: label(p.label), unit: label(p.unit), series, ...optionalDomain(p) }
+      if (p.yLabel !== undefined) panel.yLabel = label(p.yLabel)
       if (p.references !== undefined) {
         panel.references = many(p.references, 16, 0).map((item) => {
           const r = record(item)

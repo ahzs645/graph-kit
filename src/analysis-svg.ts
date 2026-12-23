@@ -1,14 +1,16 @@
 import { readAnalysis, type Boxes, type Extent, type Observation, type Panels } from './analysis.js'
 import { check, escape, grouped, niceRange, niceTicks, outlinedLabel, px, type ReportFont } from './report-core.js'
 import type { PlotArea } from './profile.js'
+import { isPublication } from './publication.js'
+import { publicationArtwork } from './publication-svg.js'
 
 const ink = '#193940',
   muted = '#46616b',
   grid = '#dce5e8'
 /** As in the live profile: percent grade as a bar height, with cliffs held to the row. */
-const gradeBar = (grade: number) => Math.max(-21, Math.min(21, grade * 1.2))
+export const gradeBar = (grade: number) => Math.max(-21, Math.min(21, grade * 1.2))
 const fmt = (n: number) => String(Number(n.toPrecision(5)))
-function limits(values: number[], given?: Extent): Extent {
+export function limits(values: number[], given?: Extent): Extent {
   let min = Infinity,
     max = -Infinity
   for (const v of values) {
@@ -48,14 +50,16 @@ export function traceRuns(points: readonly Observation[], band = false, maxGap =
   return runs
 }
 
-export function analysisArtwork(input: unknown, font?: ReportFont) {
-  return paint(readAnalysis(input), font)
+export function analysisArtwork(input: unknown, font?: ReportFont): { svg: string; width: number; height: number; plots: PlotArea[] } {
+  const a = readAnalysis(input)
+  return isPublication(a.publication) ? publicationArtwork(a, font) : paint(a, font)
 }
 
 /** Paginate the validated model, never clipped SVG. Reuse the full population's
  * domain on every sheet, including tiles containing only missing observations. */
 export function analysisPages(input: unknown, font?: ReportFont) {
   const a = readAnalysis(input)
+  if (isPublication(a.publication)) return [publicationArtwork(a, font)]
   type Item = typeof a
   const pages: Item[] = []
   let domain: Extent | undefined

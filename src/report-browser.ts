@@ -9,7 +9,11 @@ async function draw(svg: string, pixelWidth?: number): Promise<HTMLCanvasElement
   await img.decode()
   const width = img.naturalWidth, height = img.naturalHeight
   if (!(width && height)) throw new Error('Expected nonempty chart artwork')
-  const target = pixelWidth ?? Math.min(width * 3, Math.max(width, 1200))
+  // A figure drawn for print is sampled at 600 dots per inch of its printed width.
+  const printed = Number(/^<svg[^>]* data-width-mm="([\d.]+)"/.exec(svg)?.[1])
+  const target = pixelWidth ?? (printed
+    ? Math.floor(Math.min((printed / 25.4) * 600, 8192, Math.sqrt((31_900_000 * width) / height), (8192 * width) / height))
+    : Math.min(width * 3, Math.max(width, 1200)))
   const rows = Math.round(height * (target / width))
   if (!Number.isInteger(target) || target < 1 || target > 8192 || rows < 1 || rows > 8192 || target * rows > 32_000_000)
     throw new Error('Invalid chart raster size')

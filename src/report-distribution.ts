@@ -93,7 +93,7 @@ function yScale(peak: number, limit?: number) {
   return { ceiling, ticks }
 }
 
-function project(chart: DistributionChart) {
+export function project(chart: DistributionChart) {
   const o = chart.options
   let min = Infinity, max = 0, occupiedMin = Infinity, occupiedMax = 0, peak = 0
   const curves = chart.series.flatMap((s, i) => {
@@ -125,7 +125,7 @@ function project(chart: DistributionChart) {
   check(span > 0, 'the selected log range has no width')
   const percent = o.view === 'cumulative' && o.percent && peak <= 100.5
   return {
-    curves, xTicks: logTicks(low, high), ...yScale(percent ? 100 : peak, o.yMax),
+    curves, low, high, xTicks: logTicks(low, high), ...yScale(percent ? 100 : peak, o.yMax),
     position: (v: number) => (Math.log10(v) - start) / span,
   }
 }

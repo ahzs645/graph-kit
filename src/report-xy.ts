@@ -126,7 +126,7 @@ function parseChart(input: unknown) {
   return { spec, domain: ranges(spec) }
 }
 
-function ranges({ series, options: o }: XYChart) {
+export function ranges({ series, options: o }: XYChart) {
   const visible = series.filter(s => !s.hidden)
   check(visible.length, 'show at least one series')
   const xs = new Set<number>()

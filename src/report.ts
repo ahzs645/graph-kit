@@ -5,6 +5,8 @@ export { readAnalysis, analysisRows, analysisCsv } from './analysis.js'
 export type { AnalysisFigure, Panels, Trace, Panel, Matrix, Boxes, Bins, Radar } from './analysis.js'
 export { analysisArtwork } from './analysis-svg.js'
 export { profileCursor } from './profile.js'
+import { isPublication } from './publication.js'
+import { publicationArtwork } from './publication-svg.js'
 import { record, type ReportFont } from './report-core.js'
 import { readDistribution, renderDistributionSvg, type DistributionChart } from './report-distribution.js'
 import { readXYChart, renderXYChartSvg, type XYChart } from './report-xy.js'
@@ -47,6 +49,10 @@ export function readFigure(input: unknown): Figure {
 }
 
 export function renderChartSvg(input: unknown, font?: ReportFont): string {
+  if (record(input).publication !== undefined) {
+    const figure = readFigure(input)
+    if (isPublication(figure.publication)) return publicationArtwork(figure, font).svg
+  }
   if (isAnalysisKind(record(input).kind)) return analysisArtwork(input, font).svg
   return record(input).kind === 'distribution' ? renderDistributionSvg(input, font) : renderXYChartSvg(input, font)
 }

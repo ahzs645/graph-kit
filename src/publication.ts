@@ -12,7 +12,14 @@ export type PublicationAspect =
   /** Drawn length of one Y unit over one X unit. */
   | { mode: 'units'; ratio: number }
 /** y = slope * x + intercept. Slope 1 is the 1:1 line. */
-export type ReferenceLine = { slope: number; intercept?: number; label?: string; dash?: string; color?: string }
+export type ReferenceLine = {
+  slope: number
+  intercept?: number
+  label?: string
+  /** Lengths of dash and gap, such as '4 3'. Each unit is 0.7 of the line width. An empty string is solid. */
+  dash?: string
+  color?: string
+}
 export type PublicationLegend =
   | 'auto'
   | 'top'
@@ -126,10 +133,10 @@ export const publicationFields: readonly PublicationField[] = [
   {
     key: 'aspect', label: 'Shape', group: 'shape', control: 'aspect', min: 0.2, max: 5, step: 0.05,
     appliesTo: framed, default: both('free'),
-    help: 'Equal axes use one range for X and Y: the wider of the two, so no point shown on separate axes is lost.',
+    help: 'The shape of the plot area, without its labels.',
     choices: [
       { value: 'free', label: 'Free', help: 'The chart keeps its own shape.' },
-      { value: 'equal', label: 'Equal axes (1:1)', help: 'The same limits on X and Y in a square panel.', appliesTo: continuous },
+      { value: 'equal', label: 'Equal axes (1:1)', help: 'One range for X and Y in a square panel. Where their limits differ, the wider range is used.', appliesTo: continuous },
       { value: 'panel', label: 'Width : height', needsRatio: true, help: 'Plot area width divided by its height.' },
       { value: 'units', label: 'Y unit : X unit', needsRatio: true, help: 'Drawn length of one Y unit divided by one X unit.', appliesTo: continuous },
     ],
