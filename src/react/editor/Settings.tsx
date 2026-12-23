@@ -63,7 +63,7 @@ export function useSettings(figure: Figure) {
 }
 export type SettingsState = ReturnType<typeof useSettings>
 
-export function Settings({ state, figure, change, page, inset, extra = [], readings, wrap, ...own }: Pick<PartsOf, 'figure' | 'change' | 'palette' | 'page' | 'inset' | 'charts' | 'readings' | 'wrap'> & {
+export function Settings({ state, figure, change, page, inset, extra = [], readings, wrap, looks, ...own }: Pick<PartsOf, 'figure' | 'change' | 'palette' | 'page' | 'inset' | 'charts' | 'readings' | 'wrap' | 'looks'> & {
   state: SettingsState
   /** Parts that belong to the figure as a whole, such as the check. */
   extra?: Part[]
@@ -76,7 +76,7 @@ export function Settings({ state, figure, change, page, inset, extra = [], readi
   const inner = scopes.find((s) => s.key === state.inner) ?? scopes[1]
   const partsOf = (s: Scope) => figureParts({
     ...own, figure: s.figure, change: s.change, page: s.page, inset: s.inset,
-    ...(s.key === 'whole' ? { readings, wrap } : { readings: s === at && part === 'data' ? s.figure : undefined }),
+    ...(s.key === 'whole' ? { readings, wrap, looks } : { readings: s === at && part === 'data' ? s.figure : undefined }),
     panel, choosePanel: setPanel,
     open: (to, first) => {
       const key = to === 'inset' ? (s.key === 'whole' ? 'inset' : s.key + '-inset') : 'panel' + to

@@ -4,11 +4,11 @@ import {
   fitBoxes, fitMethods, markerShapes, moveSeries, plainText, reportDashes, seriesStyle,
   type FitLayer, type FitSpace, type MarkerShape, type MarkerStyle, type XYSeries,
 } from '../../report.js'
-import { dashOf, drawOf } from '../../report-xy.js'
-import { Check, Choice, Colour, Dash, Num, Text } from '../fields.js'
+import { dashOf, drawOf, takesHatch } from '../../report-xy.js'
+import { Check, Choice, Colour, Dash, HatchField, Num, Text } from '../fields.js'
 import { AgreementFields, ColourScaleFields, DrawAs, PointLabels, SeriesColours, SeriesPlace, SeriesSizes } from '../LayerFields.js'
 import { Button, Fields, Items, Row, Section, Surface } from './surface.js'
-import { capital, cornerName, drop, type Editable } from './types.js'
+import { capital, cornerName, drop, unhatched, type Editable } from './types.js'
 
 export function MarkerFields({ value, edit, none }: { value: MarkerStyle; edit: (v: MarkerStyle) => void; none?: boolean }) {
   return (
@@ -69,7 +69,7 @@ export function ChartSeriesFields({ chart, onChange, palette }: Editable & { pal
           items={chart.series.map((s, i) => ({ name: plainText(s.name) || `Series ${i + 1}`, color: style(s, i).color, ...(s.hidden ? { state: 'Hidden' } : {}) }))}>
           {(i) => {
             const s = chart.series[i], bars = view === 'bar'
-            const patch = (p: Partial<XYSeries>) => set(chart.series.map((v, j) => (j === i ? drop({ ...v, ...p }) : v)))
+            const patch = (p: Partial<XYSeries>) => set(unhatched(chart.series.map((v, j) => (j === i ? drop({ ...v, ...p }) : v)), chart.options))
             const move = (to: number) => {
               set(moveSeries(chart.series.map((v, j) => ({ ...v, ...style(v, j) })), i, to))
               choose(to)
@@ -93,9 +93,10 @@ export function ChartSeriesFields({ chart, onChange, palette }: Editable & { pal
                   )}
                   {!bars && <MarkerFields value={s} edit={patch} none={view === 'line' && !s.draw} />}
                   {!bars && <SeriesSizes {...layer} />}
+                  {takesHatch(s, chart.options) && <HatchField value={s.hatch} set={(hatch) => patch({ hatch })} />}
                 </Fields>
                 <Row>
-                  <Button help="The colour, line style and marker that the series had by default" action={() => patch({ color: undefined, colors: undefined, dash: undefined, marker: undefined, open: undefined })}>Default look</Button>
+                  <Button help="The colour, line style, marker and hatching that the series had by default" action={() => patch({ color: undefined, colors: undefined, dash: undefined, marker: undefined, open: undefined, hatch: undefined })}>Default look</Button>
                 </Row>
                 {(s.draw ?? (view === 'scatter' && 'points')) === 'points' && chart.options.xScale !== 'time' && (
                   <FitFields key={'fit' + i} fit={s.fit} edit={(fit) => patch({ fit })} color={style(s, i).color} log={chart.options.xScale === 'log' || !!(s.axis ? chart.options.y2Scale : chart.options.yScale)} />

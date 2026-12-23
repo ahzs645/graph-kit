@@ -7,7 +7,7 @@ import { analysisCsv, chartCsv, type Figure } from '../../report.js'
 import { Choice } from '../fields.js'
 import { Button, Section } from './surface.js'
 
-function download(name: string, blob: Blob) {
+export function download(name: string, blob: Blob) {
   const a = document.createElement('a')
   a.href = URL.createObjectURL(blob)
   a.download = name

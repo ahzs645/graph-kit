@@ -44,7 +44,7 @@ export function pasteXYSeries(chart: XYChart, input: string, index: number, name
   const rows = selection(input, false, series[index]?.density ? reportLimits.density : reportLimits.points)
   const points = rows.map(([x, y]): Point => [x, y])
   // Errors describe the measurements they came with.
-  const { xErrors: _x, yErrors: _y, colorValues: _c, labels, ...old } = series[index] ?? { points }
+  const { xErrors: _x, yErrors: _y, colorValues: _c, groups: _g, counts: _n, labels, ...old } = series[index] ?? { points }
   const errors: Partial<XYSeries> = rows[0].length === 2 ? {} : { yErrors: rows.map(r => r[r.length - 1]), ...(rows[0].length === 4 ? { xErrors: rows.map(r => r[2]) } : {}) }
   series[index] = { ...old, ...errors, name: name.trim() || series[index]?.name || 'Series ' + (index + 1), points }
   const kept = labels?.filter((l) => l.point < points.length)
@@ -63,6 +63,28 @@ export function pasteColorValues(chart: XYChart, input: string, index: number): 
   check(values.length === target.points.length, `got ${values.length} values for ${target.points.length} points`)
   check(values.some((v) => v !== null), 'paste one number for each point')
   return readXYChart({ ...chart, series: chart.series.map((s, i) => (i === index ? { ...s, density: undefined, colorValues: values } : s)) })
+}
+
+const column = (input: string) => input.replace(/\r/g, '').replace(/\n$/, '').split('\n').map((v) => v.trim())
+/** Give each point of a series its group from one column, such as a site, a month or a date. A heading may stand first. */
+export function pasteGroups(chart: XYChart, input: string, index: number): XYChart {
+  const target = chart.series[index]
+  check(target, 'choose a series')
+  const values = column(input)
+  if (values.length === target.points.length + 1) values.shift()
+  check(values.length === target.points.length, `got ${values.length} groups for ${target.points.length} points`)
+  return readXYChart({ ...chart, series: chart.series.map((s, i) => (i === index ? { ...s, groups: values.map((v) => v || null) } : s)) })
+}
+/** Give each point of a series the number of readings behind it, from one column. */
+export function pasteCounts(chart: XYChart, input: string, index: number): XYChart {
+  const target = chart.series[index]
+  check(target, 'choose a series')
+  const values = column(input)
+  if (values.length === target.points.length + 1 && !/^\d+$/.test(values[0])) values.shift()
+  check(values.length === target.points.length, `got ${values.length} counts for ${target.points.length} points`)
+  const bad = values.findIndex((v) => v && !/^\d+$/.test(v))
+  check(bad < 0, `Row ${bad + 1} needs a whole number of readings`)
+  return readXYChart({ ...chart, series: chart.series.map((s, i) => (i === index ? { ...s, counts: values.map((v) => (v ? Number(v) : null)) } : s)) })
 }
 
 /** Replace counts on existing bins or explicitly supply contiguous [low, high, value] rows. */
@@ -100,13 +122,13 @@ export function csvRow(...cells: (string | number)[]) {
 /** What some charts have beside X and Y: the ends of error bars, a value for the colour, and the axis. */
 export function errorColumns(chart: XYChart) {
   const axes = ([['xErrors', 0, 'X'], ['yErrors', 1, 'Y']] as const).filter(([key]) => chart.series.some(s => s[key]))
-  const coloured = chart.series.some(s => s.colorValues), right = chart.series.some(s => s.axis)
+  const coloured = chart.series.some(s => s.colorValues), right = chart.series.some(s => s.axis), split = chart.series.some(s => s.groups), counted = chart.series.some(s => s.counts)
   return {
-    headers: [...axes.flatMap(([, , name]) => [name + ' lower', name + ' upper']), ...(coloured ? [chart.options.colorScale?.label || 'Colour value'] : []), ...(right ? ['Axis'] : [])],
+    headers: [...axes.flatMap(([, , name]) => [name + ' lower', name + ' upper']), ...(coloured ? [chart.options.colorScale?.label || 'Colour value'] : []), ...(right ? ['Axis'] : []), ...(split ? ['Group'] : []), ...(counted ? ['n'] : [])],
     cells: (s: XYSeries, i: number): (string | number)[] => [...axes.flatMap(([key, axis]): (string | number)[] => {
       const error = s[key]?.[i]
       return error == null ? ['', ''] : errorEnds(s.points[i][axis], error)
-    }), ...(coloured ? [s.colorValues?.[i] ?? ''] : []), ...(right ? [s.axis ? chart.options.y2Label || 'Right' : chart.options.yLabel || 'Left'] : [])],
+    }), ...(coloured ? [s.colorValues?.[i] ?? ''] : []), ...(right ? [s.axis ? chart.options.y2Label || 'Right' : chart.options.yLabel || 'Left'] : []), ...(split ? [s.groups?.[i] ?? ''] : []), ...(counted ? [s.counts?.[i] ?? ''] : [])],
   }
 }
 

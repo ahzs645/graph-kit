@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { hasExampleData } from '../examples.js'
 import { printPages, type FigurePage, type WritePdf } from '../print.js'
+import type { StyleStore } from '../chart-style.js'
 import type { CheckOptions } from '../report-check.js'
 import type { PdfFonts } from '../report-export.js'
 import { panelGrid, plainText, readFigure, renderChartSvg, svgDataUrl, type Figure } from '../report.js'
@@ -10,6 +11,7 @@ import { useKeptFocus } from './editor/focus.js'
 import { useHistory } from './editor/history.js'
 import { figureParts } from './editor/parts.js'
 import { Settings, useSettings } from './editor/Settings.js'
+import { StyleFields, useStyles } from './editor/StyleFields.js'
 import { Button, Row, Surface } from './editor/surface.js'
 import { reason } from './editor/types.js'
 import { ProblemContext } from './fields.js'
@@ -21,6 +23,7 @@ export { ChartStyleFields } from './editor/ChartStyleFields.js'
 export { ChartTable } from './editor/ChartTable.js'
 export { OpenChart } from './editor/DataFields.js'
 export { AnalysisFields, FigureFields } from './editor/FigureFields.js'
+export { StyleFields, useStyles } from './editor/StyleFields.js'
 export { PublicationFields } from './editor/PublicationFields.js'
 export type { NamedChart } from './GridFields.js'
 
@@ -62,8 +65,12 @@ export function ChartEditor({
   charts,
   pages = printPages,
   toolbar,
+  styleStore,
 }: {
   initial: Figure
+  /** Keeps the reader's own styles and their colours by name. Without one the ready-made styles and style files remain.
+   * Give the same object each time. */
+  styleStore?: StyleStore
   /** Host controls under the preview. They get the figure as edited so far. A change is previewed, checked and
    * undone by Reset chart, as one made with the built-in fields. */
   toolbar?: (figure: Figure, change: (next: Figure) => void) => ReactNode
@@ -86,6 +93,7 @@ export function ChartEditor({
 }) {
   const { value: chart, set, undo, redo, canUndo, canRedo } = useHistory(initial)
   const settings = useSettings(initial)
+  const styles = useStyles(styleStore)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [said, say] = useState('')
@@ -184,7 +192,7 @@ export function ChartEditor({
             </div>
             <div className="gk-settings">
               {start ? <div className="gk-stack">{figureParts({ figure: chart, change: choose, palette })[0].content}</div> : (
-                <Settings state={settings} figure={chart} change={change} palette={palette} charts={charts} readings={seen?.spec}
+                <Settings state={settings} figure={chart} change={change} palette={palette} charts={charts} readings={seen?.spec} looks={<StyleFields figure={chart} change={change} styles={styles} say={say} />}
                   wrap={chart.kind === 'grid' ? undefined : () => {
                     change(panelGrid([chart], { columns: 2, ...(chart.publication?.preset ? {} : { publication: { preset: 'journal' } }) }))
                     settings.go({ scope: 'whole', part: 'panels' })

@@ -88,7 +88,7 @@ test('any kind of figure can be a panel, and settings of the page win', () => {
 
 test('a grid is checked, and errors name the panel', () => {
   for (const [bad, message] of [
-    [{ columns: 0 }, /1 to 6 columns/], [{ panels: [] }, /1 to 24 panels/], [{ widths: [1] }, /dimensions/], [{ widths: [1, 0] }, /above zero/],
+    [{ columns: 0 }, /1 to 12 columns/], [{ panels: [] }, /1 to 48 panels/], [{ widths: [1] }, /dimensions/], [{ widths: [1, 0] }, /above zero/],
     [{ gapMm: 90 }, /0 to 30 mm/], [{ legend: 'left' }, /legend/], [{ panels: [{ figure: small }, { figure: xy([[0, 'x']]) }] }, /panel 2: invalid point/],
     [{ panels: [{ figure: grid([small]) }] }, /cannot hold another grid/], [{ panels: [{ figure: small, span: 3 }] }, /spans 1 to 2/],
   ]) assert.throws(() => readFigure(grid([small], bad)), message)

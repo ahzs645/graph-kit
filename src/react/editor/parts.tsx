@@ -1,9 +1,11 @@
 /** The settings of a figure, dealt out over the parts that suit its kind. */
 import type { ReactNode } from 'react'
-import { reportColors, type Figure, type PlainFigure, type Publication, type XYChart } from '../../report.js'
+import { reportColors, type Matrix, type Figure, type PlainFigure, type Publication, type XYChart } from '../../report.js'
 import { BoxAxes, BoxGroups, PasteBoxes } from '../BoxFields.js'
-import { Colour, Text } from '../fields.js'
+import { Check, Colour, HatchField, Num, Text } from '../fields.js'
 import { GridFields, type NamedChart } from '../GridFields.js'
+import { ScaleOfColours } from '../LayerFields.js'
+import { CountFields, SplitFields } from './SplitFields.js'
 import { ChartSeriesFields } from './ChartSeriesFields.js'
 import { AxesFields, GridField, labelHint, LegendField, LineFields, RangeFields, SizeFields, TitleFields, ViewFields } from './ChartStyleFields.js'
 import { ChartTable } from './ChartTable.js'
@@ -13,6 +15,7 @@ import { PanelsAxes, PanelsFields, PanelsLegend } from './PanelsFields.js'
 import { hasPublicationControls, LookFields, PublicationControls, publicationParts, SlopedLines } from './PublicationFields.js'
 import { Button, Fields, Row, Section } from './surface.js'
 import type { Part } from './Tabs.js'
+import { drop } from './types.js'
 
 export interface PartsOf {
   figure: Figure
@@ -28,8 +31,28 @@ export interface PartsOf {
   choosePanel?: (at: number) => void
   /** Joins the chart with others on one page. */
   wrap?: () => void
+  /** Whole looks to choose from, at the start of the style. */
+  looks?: ReactNode
   /** The figure whose readings are listed, once it is valid. */
   readings?: Figure
+}
+/** What the cells of a matrix show. */
+function CellFields({ figure: f, change }: { figure: Matrix; change: (figure: Figure) => void }) {
+  const set = (patch: Partial<Matrix>) => change(drop({ ...f, ...patch }))
+  const own = f.colorScale
+  return (
+    <Section name="Colours and numbers of the cells" note={own ? undefined : 'For correlations, choose a two-sided scale. Its light middle is 0 and its ends are −1 and 1.'}>
+      <Row>
+        <Button disabled={!!own && own.palette === 'rdbu' && own.center === 0 && own.min === -1 && own.max === 1} action={() => set({ colorScale: { palette: 'rdbu', reverse: true, center: 0, min: -1, max: 1 } })}>Scale for correlations</Button>
+        {own ? <Button kind="danger apart" action={() => set({ colorScale: undefined })}>One colour, light to dark</Button> : <Button action={() => set({ colorScale: { palette: 'viridis' } })}>Choose a palette</Button>}
+      </Row>
+      {own && <ScaleOfColours value={own} set={(colorScale) => set({ colorScale: colorScale ?? {} })} placeholder={f.unit} />}
+      <Fields>
+        <Check name="Print the number in each cell" value={f.showValues !== false} set={(v) => set({ showValues: v ? undefined : false })} />
+        {f.showValues !== false && <Num name="Decimals" value={f.decimals} min={0} max={6} step={1} set={(decimals) => set({ decimals })} />}
+      </Fields>
+    </Section>
+  )
 }
 const sourceOf = (figure: Figure) => ('source' in figure && figure.source ? <p className="gk-note">Source · {String(figure.source)}</p> : null)
 
@@ -49,7 +72,7 @@ export function kindFields({ figure: f, change, charts, open, panel, choosePanel
         </Fields>
       </Section>
     ) }
-    case 'matrix': return { labels: (
+    case 'matrix': return { style: <CellFields figure={f} change={change} />, labels: (
       <>
         {unit}
         <Section name="Column labels">
@@ -64,6 +87,8 @@ export function kindFields({ figure: f, change, charts, open, panel, choosePanel
       <Section name="Bars">
         <Fields>
           <Colour name="Bar colour" value={f.bins[0]?.color} usual={reportColors[0]} set={(color) => change({ ...f, bins: f.bins.map((b) => ({ ...b, color })) })} />
+          <HatchField value={f.hatch} set={(hatch) => change(drop({ ...f, hatch }))} />
+          <Check name="Print n with the title of the counts" value={f.showN} set={(showN) => change(drop({ ...f, showN }))} />
         </Fields>
       </Section>
     ) }
@@ -78,7 +103,7 @@ export const kindTitles = ({ figure: f, change }: { figure: Exclude<Figure, XYCh
 )
 
 export function figureParts(own: PartsOf): Part[] {
-  const { figure: f, change, palette, page, inset, open, wrap, readings } = own
+  const { figure: f, change, palette, page, inset, open, wrap, readings, looks } = own
   const xy = f.kind === 'xy' ? { chart: f, onChange: change } : undefined
   const print = { chart: f, onChange: change, page }
   const has = (keys: Parameters<typeof hasPublicationControls>[1]) => hasPublicationControls(f, keys, page)
@@ -98,8 +123,9 @@ export function figureParts(own: PartsOf): Part[] {
           {readings && <ChartTable chart={readings} />}
           <Section name="Chart file"><OpenChart onChange={change} onFigure={change} /></Section>
           {xy && (!page || !xy.chart.series.length) && <PasteBoxes change={change} />}
-          {xy && !inset && !!xy.chart.series.length && <InsetFields chart={xy.chart} change={change} open={open && (() => open('inset'))} />}
-          {wrap && (
+          {xy && !page && !inset && !!xy.chart.series.length && <SplitFields {...xy} toGrid={change} />}
+          {xy && !inset && !xy.chart.options.split && !!xy.chart.series.length && <InsetFields chart={xy.chart} change={change} open={open && (() => open('inset'))} />}
+          {wrap && !(f.kind === 'xy' && f.options.split) && (
             <Section name="Panel grid" note="Puts this chart on one page with others, as (a), (b) and so on.">
               <Row><Button action={wrap}>Put in a panel grid</Button></Row>
             </Section>
@@ -150,12 +176,14 @@ export function figureParts(own: PartsOf): Part[] {
           {xy && <LineFields {...xy} />}
           <SlopedLines {...print} />
           {xy && <RangeFields {...xy} />}
+          {xy && !!xy.chart.series.length && <CountFields {...xy} />}
         </>
       ),
     },
     {
       id: 'style', name: 'Style', content: (
         <>
+          {looks}
           <LookFields {...print} />
           {has(publicationParts.size) && <Section name={page ? 'Shape' : 'Printed size and shape'}><Fields><PublicationControls {...print} keys={publicationParts.size} /></Fields></Section>}
           {has(publicationParts.type) && <Section name={page ? 'Lines and markers' : 'Type, lines and markers'}><Fields><PublicationControls {...print} keys={publicationParts.type} /></Fields></Section>}

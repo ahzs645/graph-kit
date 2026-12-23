@@ -1,4 +1,6 @@
 /** The chart editor keeps every setting, names every control and leaves the artwork alone. */
+import { textStyleStore } from '../dist/chart-style.js'
+import { changeOptions } from '../dist/react/editor/types.js'
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { createHash } from 'node:crypto'
@@ -112,4 +114,29 @@ test('the artwork, the PDF and the saved file of every example and grid are the 
     now[id] = [digest(renderChartSvg(figure)), digest(pdf), digest(JSON.stringify({ renderer: 'graph-kit', source: figure }, null, 2))]
   }
   assert.deepEqual(now, known)
+})
+
+test('the style part offers styles with and without a store, and the new settings have a place', () => {
+  const store = textStyleStore({ getItem: () => null, setItem() {} })
+  const names = (figure, more) => controls(editor(figure, more))
+  const without = names(old.scatter), kept = names(old.scatter, { styleStore: store })
+  for (const name of ['Ready-made and saved styles', 'Use its colours too', 'Apply style', 'Save style as a file', 'Open a chart style file']) assert.ok(without.includes(name) && kept.includes(name), name)
+  for (const name of ['Name of the new style', 'Save style', 'Add a name', 'Take from this chart']) assert.ok(!without.includes(name) && kept.includes(name), name)
+  for (const name of ['Reverse the X axis', 'Reverse the Y axis', 'One panel for each', 'Print n for each series']) assert.ok(without.includes(name), name)
+  const bars = Object.values(charts).find((c) => c.kind === 'xy' && c.options.view === 'bar')
+  assert.ok(names(bars).includes('Hatching'))
+  assert.ok(names(old.matrix).includes('Scale for correlations') && names(old.matrix).includes('Print the number in each cell'))
+  assert.ok(names(old.box).includes('Print n beside each label'))
+  // Panels and insets take their style from the whole figure.
+  assert.equal(names(joined).filter((name) => name === 'Ready-made and saved styles').length, 1)
+})
+
+test('a change of view leaves no setting behind that the new one refuses', () => {
+  const bars = { kind: 'xy', version: 1, series: [{ name: 'A', points: [[0, 1], [1, 2]], hatch: 'grid' }], options: { view: 'bar', width: 760, height: 460, legend: 'none' } }
+  let now
+  changeOptions({ chart: bars, onChange: (v) => { now = v } }, { view: 'scatter' })
+  assert.equal(now.series[0].hatch, undefined)
+  changeOptions({ chart: { ...now, options: { ...now.options, showN: true } }, onChange: (v) => { now = v } }, { view: 'bar' })
+  assert.equal(now.options.showN, undefined)
+  assert.match(renderChartSvg(now), /^<svg/)
 })

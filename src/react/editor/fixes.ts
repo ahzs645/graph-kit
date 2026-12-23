@@ -40,6 +40,7 @@ export function fixOf(finding: Finding, whole: Figure): Fix | undefined {
     case 'legend': return to('labels', 'legend', 'Legend')
     case 'colour-blind': case 'grey': case 'faint': return one && to('series', 'seriesColour', 'Series colour', one)
     case 'crowded': return one && to('series', 'colourBy', 'Density and colour', one)
+    case 'split': return { jump: { scope, part: 'data', setting: 'split' }, name: 'Split into panels' }
     case 'whiskers': return to('boxes', 'whiskers', 'Whiskers')
     case 'error-bars': return xy && to('axes', 'yMin', 'Axis limits')
     case 'outside': return xy ? to('axes', 'yMin', 'Axis limits') : figure.kind === 'box' ? to('axes', 'valueMin', 'Axis limits') : undefined

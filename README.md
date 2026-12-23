@@ -29,6 +29,7 @@ The fit uses all four pairs. Three points appear inside the axes. Exclusions bel
 | `axes`, `scatter`, `plotOrientation`, `facets`, `stacked` | Domains, projections, transposition and panel geometry |
 | `distribution`, `ecdf`, `spectra`, `heatMatrix` | Bin membership, density scaling, empirical distributions, channel summaries and cell lookup |
 | `format`, `fitLabel`, `timeTicks`, `theme` | Numbers, labels, measurement, time axes, paired display and print colours |
+| `chart-style` | Ready-made and saved looks, colours by name, safe palettes, and what a host stores |
 | `react/Axes`, `react/CategoryAxis`, `react/RefLines` | Fitted ticks and labels, grid, agreement lines, bands and markers |
 | `react/ScatterMark`, `react/ScatterLayer`, `react/HitLayer` | Point shapes, focus and pin overlays, nearest-point lookup and pointer events |
 | `react/SweepPlot`, `react/IntervalStrip` | Lines, steps, bars, intervals and grouped forest plots |
@@ -240,18 +241,69 @@ const figure = {
 
 | Setting | Meaning |
 | --- | --- |
-| `columns` | 1 to 6. Panels fill the rows from the left. `span` on a panel makes it wider |
+| `columns` | 1 to 12. Panels fill the rows from the left. `span` on a panel makes it wider |
 | `widths` | Plot areas are equally wide. `[2, 1]` sets proportions. `'match'` makes shaped plots of the first row equally tall, such as a 1.6 : 1 panel beside a 1 : 1 one |
-| `gapMm` | Space between panels, 3 mm by default |
-| `shareX`, `shareY` | One range for each column, or row, printed on the outer panels alone. Titles, scales and groups have to agree. Equal axes keep one range for X and Y, so the ranges tied to them widen together |
-| `legend` | `each`, or one legend `top`, `bottom` or `right` with every distinct entry |
+| `gapMm` | Space between panels, 3 mm by default and 1 mm with more than 6 columns |
+| `shareX`, `shareY` | One range for each column, or row, printed on the outer panels alone. Titles, scales and groups have to agree. Equal axes keep one range for X and Y, so the ranges tied to them widen together. `'all'` takes one range over every panel |
+| `axisTitles` | `each`, or `outer` to print a title that all panels have once, below or beside the figure |
+| `legend` | `each`, or one legend `top`, `bottom` or `right` with every distinct entry. `auto` is one below, and none for a single entry |
 
 - **What the page decides.** The grid's `publication` sets the style, width, type size, typeface and title for all panels. A panel's own `publication` sets its shape, reference lines, marker and line sizes, legend and height.
 - **Heights.** A panel's own aspect settles its height, 1:1 included. A free panel fills its row. `heightMm` on the grid is shared among rows without a shape.
-- **Labels.** `panelLabel` on the grid advances over the panels. `title` on a panel prints beside its letter.
+- **Labels.** `panelLabel` on the grid advances over the panels, and after (z) come (aa) and (ab). `title` on a panel prints beside its letter.
 - **Not in line.** Matrices, radars and stacked `panels` figures take the whole width of their column and keep their own margins.
 
-A grid holds up to 24 panels and 200,000 readings. `panelGrid([first, second], { columns: 2 })` joins figures you already have and moves their page settings to the grid. In the editor, **Put in a panel grid** under Data does this, and each panel keeps its own fields. CSV files list the panels one after another.
+With `axisTitles: 'outer'` or more than 6 columns, headings wrap, and a number under one panel gives way to that of the next.
+
+A grid holds up to 48 panels and 200,000 readings. `panelGrid([first, second], { columns: 2 })` joins figures you already have and moves their page settings to the grid. In the editor, **Put in a panel grid** under Data does this, and each panel keeps its own fields. CSV files list the panels one after another.
+
+### One chart split into panels
+
+`split` draws an XY chart as a grid, one panel for each group. The chart keeps its data in one piece, so a new reading finds its panel by itself.
+
+```ts
+const figure = {
+  kind: 'xy', version: 1,
+  series: [{ name: 'Monitor', points, groups: ['2024-01-03', '2024-01-04', …] }],
+  options: { view: 'scatter', …, split: { by: 'month', showN: true } },
+}
+```
+
+| Setting | Meaning |
+| --- | --- |
+| `by` | `value` for the text in `groups`, such as a site. `month`, `season`, `year` or `weekday` of the dates in `groups`, or of X on a date axis, in UTC. `series` for a panel for each series |
+| `order` | Names of panels in the order wanted. Others follow in calendar order, by size for numbers, or as they come in the data |
+| `columns` | 1 to 12. The default suits the number of panels |
+| `showN` | The number of readings after each name, one for each series |
+| `seasons` | `[{ name: 'Dry', months: [10, 11, 12, 1, 2] }, …]`. The default is Dec–Feb, Mar–May, Jun–Aug and Sep–Nov |
+| `shareX`, `shareY` | One range for all panels, which is the default. Dates have a range for each panel |
+| `gapMm` | Space between panels |
+
+`groups` has one entry for each point. A point without a group goes to a last panel, **No group**, so none is lost. A series without `groups` stands in every panel, such as a curve for comparison, and the figure check says so when it is drawn as points. Fits and limits of agreement are worked out for each panel. One with too few points goes without, which the figure check lists too. Colours keep one scale over all panels, and a line does not run from one January to the next.
+
+`splitChart(figure)` gives the grid itself with `notes`, for a host or an author who wants to edit the panels one by one. A split chart has no inset and cannot be a panel of another grid. `pasteGroups` fills `groups` from a column.
+
+### Reversed axes
+
+`xReverse`, `yReverse` and `y2Reverse` run an axis from high to low, on linear, log and date scales: wavenumbers from 4000 to 1500 cm^−1, or pressure and depth downwards. The limits stay the lower and the upper number. Ticks, bands, lines, labels, fits, error bars and insets follow, and bars hang from zero. In a `panels` figure, `xReverse` belongs to the figure and `yReverse` to each panel. GraphKit has no broken axes. A gap in a line comes from `maxGap`.
+
+### Hatching
+
+`hatch` fills bars, stacked areas, bands from error bars and shaded ranges with `diagonal`, `back-diagonal`, `cross`, `horizontal`, `vertical` or `grid` lines over a light tint of their colour. Histograms, and areas and ranges in a `panels` figure, take it too. Box plots have `hatches`, one for each group. The lines are plain paths cut to the shape. An SVG pattern would need an id, which clashes when figures are joined in one file, and Word and PDF tools drop it.
+
+### Number of readings
+
+`showN: true` prints *n*. Bars need `counts` on a series, one number for each bar, and print it under their group. Points print it with the name of their series, or in a corner when there is no legend. A series of means takes the sum of its `counts`. Histograms print it with the title of the counts. Box plots print it beside each label unless `showN` is false.
+
+### Matrices with a scale of colours
+
+`colorScale` on a `matrix` colours the cells from a palette and draws its bar. Three palettes have two sides around a light middle: `rdbu`, `puor` and `brbg`. For correlations:
+
+```ts
+{ kind: 'matrix', …, colorScale: { palette: 'rdbu', reverse: true, center: 0, min: -1, max: 1 }, decimals: 2 }
+```
+
+Equal distances from `center` get colours of equal strength. Numbers in the cells are black or white, whichever has more contrast, which is always 4.5 to 1 or better. `showValues: false` leaves them out, and a missing cell keeps its dash.
 
 ### Error bars and markers
 
@@ -292,11 +344,11 @@ options: { colorScale: { label: 'Temperature (°C)', palette: 'cividis' } }
 | Setting | Meaning |
 | --- | --- |
 | `label` | Title of the bar, `Count` for cells |
-| `palette` | `viridis` by default, `cividis`, `greys`, `blues`, or `rdbu` for values on both sides of a middle. All can be read with colour vision deficiency. In grey, the two sides of `rdbu` look alike |
+| `palette` | `viridis` by default, `cividis`, `greys`, `blues`, or `rdbu`, `puor` or `brbg` for values on both sides of a middle. All can be read with colour vision deficiency. In grey, the two sides of those three look alike |
 | `reverse` | Turn the palette round |
 | `scale` | `'log'` for even steps in the logs |
 | `min`, `max` | Ends of the scale. Values past an end take its colour, and the bar gets a point there |
-| `center` | The middle of `rdbu`. By default zero when the values lie on both sides of it, else halfway |
+| `center` | The middle of a two-sided palette. By default zero when the values lie on both sides of it, else halfway |
 | `bar: false` | Leave out the bar |
 
 `pasteColorValues(chart, text, index)` reads the values from one spreadsheet column.
@@ -364,7 +416,7 @@ checkFigure(figure, { minFontPt: 6, minLinePt: 0.5 })
 // [{ rule: 'text-size', level: 'problem', message: '2 texts print below 6 pt, …', panel: '(b)' }]
 ```
 
-It looks for text below a size, thin lines, squeezed, overlapping or cut text, points and error bars outside the axes, axes without a title or unit, equal quantities on unequal axes, colours that are hard to tell apart, several series without a legend, crowded points, and boxes with few readings or unexplained whiskers. A `problem` is likely to be sent back or misread, and `advice` may have a good reason against it.
+It looks for text below a size, thin lines, squeezed, overlapping or cut text, points and error bars outside the axes, axes without a title or unit, equal quantities on unequal axes, colours that are hard to tell apart, several series without a legend, crowded points, what a split had to leave out, and boxes with few readings or unexplained whiskers. A `problem` is likely to be sent back or misread, and `advice` may have a good reason against it.
 
 Colours are compared only between series that share their marker and dash. Each pair is simulated for red-, green- and blue-blind sight at full strength (Machado and others, 2009) and measured in CIE L\*a\*b\*, where less than 12 counts as alike, and in grey by lightness, where less than 8 does. These limits are a rule of thumb, not a standard. Text is measured with the widths of Arial, or with a font passed as the third argument. Subscripts and superscripts print at 0.72 of the size and are not listed on their own. The check does not judge the data, and an empty list is no proof that a figure is right.
 
@@ -411,6 +463,70 @@ The optional second argument of `renderChartSvg` is a trusted font provider with
 It embeds labels as paths with accessible names, including distribution labels. A host can use its
 own fonts in the same standalone graphic in browsers, Word, PDFs, and fontless PNG renderers.
 
+### Chart styles
+
+A style is a named look for any figure: size, type, lines, frame, legend and colours. It never holds data, limits, labels or notes, and applying one leaves them alone.
+
+```js
+import { applyStyle, builtInStyles, openStyle, styleFile, styleFrom } from '@ahzs645/graph-kit/chart-style'
+
+const { style } = builtInStyles.find((s) => s.id === 'copernicus')
+const styled = applyStyle(figure, style)
+const mine = styleFrom(styled, 'My paper')      // the look of a figure under a name
+const { name, text } = styleFile(mine)          // my-paper.chart-style.json
+const again = openStyle(text)                   // checked, or an error that says what is wrong
+```
+
+```json
+{
+  "kind": "graph-kit-style", "version": 1, "name": "My paper",
+  "publication": { "preset": "journal", "widthMm": 83, "fontSizePt": 8, "lineWidthPt": 1 },
+  "widthsMm": [83, 120],
+  "byType": { "scatter": { "aspect": { "mode": "equal" }, "referenceLines": [{ "slope": 1, "label": "1:1" }] } },
+  "palette": ["#0072b2", "#d55e00"],
+  "names": [{ "name": "Addis Ababa", "color": "#0072b2", "marker": "circle" }, { "name": "HIPS", "color": "#882255" }]
+}
+```
+
+- **`publication`** holds what suits every figure. **`byType`** has settings for one kind, named as in `publicationFields`. Only there can a style have a shape, a direction or lines for reference.
+- **Equal axes and 1:1 lines** from a style land only where both axes show one quantity: the same unit and scale, and titles that share a word, such as *Filter BC (µg)* and *Monitor BC (µg)*. They never land on dates, on two substances in one unit, or where the limits of X and Y were set apart. A shape or line that the figure has stays. All ready-made styles bring them to such a pair, and so does a saved look, unless it was taken from a comparison on free axes.
+- **`widthsMm`** lists the publisher's widths. A figure takes the narrowest one that is as wide as it was, or `publication.widthMm` when it had none. A grid or a split chart takes the widest.
+- **`names`** keep the colour of a site or a method in every kind of chart: series, groups of boxes, and the bars of a single series by category. Case, spacing and subscripts make no difference. A marker is used where the series is drawn as points.
+- **`palette`** colours the rest. `applyStyle(figure, style, { colors: 'names' })` leaves those as they are, and `'none'` leaves all colours.
+- **`safePalettes`** are Okabe–Ito without its yellow, two of Paul Tol's, and one that also holds in grey. Every pair is at least 12 apart in the figure check's measure, for every kind of sight.
+
+For a look that a whole paper shares, `applyStyle(figure, style, { beneath: true })` puts the style under the figure's own settings when it is drawn, and `withoutStyle(edited, style)` takes it out again before the figure is saved.
+
+#### Where the ready-made styles come from
+
+The pages were read on 2026-12-23. Guidelines change, so check them before you submit. `builtInStyles` has the same facts in `guide`.
+
+| Style | From the guidelines | Our own choice |
+| --- | --- | --- |
+| AMT and other Copernicus journals | Not narrower than 80 mm, one sans-serif typeface such as Arial or Helvetica, colours for readers with colour vision deficiency, no title in the figure ([submission](https://www.atmospheric-measurement-techniques.net/submission.html), [manuscript preparation](https://publications.copernicus.org/for_authors/manuscript_preparation.html)). 83 and 120 mm come from the [LaTeX template](https://publications.copernicus.org/Copernicus_LaTeX_Package.zip) | 8 pt text, 1 pt lines, the frame and ticks. The pages give no size for either |
+| ACS journals | One column up to 240 pt (84.67 mm), two up to 504 pt (177.8 mm), text of 4.5 pt or more, lines of 0.5 pt or more, Helvetica or Arial ([author guidelines](https://researcher-resources.acs.org/publish/author_guidelines?coden=esthag)). *Environmental Science & Technology* asks for 8 pt text and at most four panels | 1 pt data lines, the frame and ticks. Subscripts print at 5.8 pt |
+| Elsevier journals | 90, 140 and 190 mm, 7 pt text with subscripts of 6 pt or more ([sizing](https://www.elsevier.com/about/policies-and-standards/author/artwork-and-media-instructions/artwork-sizing)), lines from 0.1 to 1.5 pt ([types](https://www.elsevier.com/about/policies-and-standards/author/artwork-and-media-instructions/artwork-types), [questions](https://www.elsevier.com/about/policies-and-standards/author/artwork-and-media-instructions/artwork-faq)) | 8.5 pt text, which keeps subscripts above 6 pt |
+| Slides, 16:9 | None. A sensible default | 338.7 × 190.5 mm, 24 pt text, 3 pt lines |
+| Poster | None. A sensible default | 380 mm wide, 30 pt text, 4 pt lines |
+
+#### Keeping a reader's styles
+
+GraphKit stores nothing. The host passes a `StyleStore` to the editor, and the Style part then saves, renames, updates and deletes styles and keeps colours by name. Without one, the ready-made styles and style files still work.
+
+```tsx
+<ChartEditor initial={figure} styleStore={store} />
+```
+
+| Method | What the host does |
+| --- | --- |
+| `list()` | Gives `{ id, style }` for every saved style, in the order to show. Return what is stored as it is. GraphKit checks each one, and a damaged one does not hide the rest |
+| `save(style, id?)` | Keeps a style and gives its id. Without an id it is new. With one it replaces that style, which is also how a style is renamed |
+| `remove(id)` | Deletes it |
+| `names()`, `saveNames(names)` | One list of colours by name for all papers, or null |
+| `watch?(changed)` | Optional. Calls `changed` when another window changes the styles, and returns how to stop |
+
+Each method returns a promise and may reject with a message for the reader. Make the store once, outside the component. `textStyleStore(localStorage)` is a complete one for a host without a database. `loadStyles(store)` reads a store with the same checks as the editor.
+
 ### Shared chart editor
 
 The optional React entry point works with React 18 and 19. The host supplies a
@@ -429,11 +545,11 @@ are in parts, and only those that suit the kind of figure are there:
 
 | Part | Holds |
 | --- | --- |
-| Data | Pasted measurements, chart files, the table of readings, an inset, and the way into a panel grid |
+| Data | Pasted measurements, chart files, the table of readings, the split into panels with the group of each point, an inset, and the way into a panel grid |
 | Series, Panels or Boxes | The chart type, and one series, panel or group at a time with its look, fit, colours and labels |
 | Axes | Titles, scales, limits, ticks, frame and grid |
-| Labels | Title, description, legend, reference lines, sloped lines and shaded ranges |
-| Style | The journal style, printed size and shape, type, lines and markers |
+| Labels | Title, description, legend, reference lines, sloped lines, shaded ranges and the number of readings |
+| Style | Ready-made and saved styles, colours by name, printed size and shape, type, lines and markers, and the colours of cells |
 | Check | The findings of the figure check, each with a button to its setting, and the limits of the check |
 | Export | PDF, SVG, PNG with its resolution, CSV and the chart file |
 

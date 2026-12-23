@@ -2,6 +2,7 @@
 import type { AnalysisFigure } from './analysis.js'
 import { bottomLabels, minorTicks, scale, scaleBack, sideLabels, span, type Axis, type Labels, type Tick } from './print-axes.js'
 import { paper, Pen, place, tidy, type Box, type Source, type Style } from './print-pen.js'
+import type { Hatch } from './print-hatch.js'
 import type { PlotArea } from './profile.js'
 import type { Publication, PublicationAspect, PublicationLegend } from './publication.js'
 import { check, type MarkerShape, type Point } from './report-core.js'
@@ -27,6 +28,7 @@ export interface Entry {
   size?: number
   /** Of a filled patch or of the markers. */
   opacity?: number
+  hatch?: Hatch
 }
 /** A scale of colours beside the plot. */
 export interface ColourBar {
@@ -40,6 +42,8 @@ export interface ColourBar {
 }
 export interface Frame {
   heading?: string
+  /** Narrow panels print a long heading on several lines. */
+  wrapHeading?: boolean
   x: Axis
   y: Axis
   /** A second scale on the right. */
@@ -81,11 +85,14 @@ export function legendRows(entries: Entry[], room: number, stacked: boolean, typ
   })
   return { placed, width: Math.max(0, ...placed.map((c) => c.x + c.w)), height: y + tall, sample, gap }
 }
+/** The corners of a rectangle in turn. */
+export const corner4 = (x: number, y: number, w: number, h: number): Point[] => [[x, y], [x + w, y], [x + w, y + h], [x, y + h]]
 export function drawLegend(pen: Pen, rows: ReturnType<typeof legendRows>, x: number, y: number) {
   const { size, line } = pen.s
   for (const { entry: e, lines, ...c } of rows.placed) {
     const l = x + c.x, mid = y + c.y + size * 0.62
-    if (e.mark === 'fill') pen.rect(l, mid - size * 0.35, rows.sample, size * 0.7, e.color, e.opacity ?? 0.3)
+    if (e.hatch) pen.hatched(corner4(l, mid - size * 0.35, rows.sample, size * 0.7), e.color, e.hatch, e.mark === 'fill' ? e.opacity ?? 0.3 : 1)
+    else if (e.mark === 'fill') pen.rect(l, mid - size * 0.35, rows.sample, size * 0.7, e.color, e.opacity ?? 0.3)
     else if (e.mark === 'bar') pen.rect(l + rows.sample * 0.2, mid - size * 0.35, rows.sample * 0.6, size * 0.7, e.color, e.opacity)
     else {
       if (e.mark === 'line') pen.line(l, mid, l + rows.sample, mid, e.color, e.width ?? line, e.dash)
@@ -99,7 +106,9 @@ export function drawLegend(pen: Pen, rows: ReturnType<typeof legendRows>, x: num
 export const nextLabel = (value: string, i: number) =>
   value.replace(/([a-z])(?!.*[a-z])/i, (c) => {
     const start = c < 'a' ? 65 : 97
-    return String.fromCharCode(start + ((c.charCodeAt(0) - start + i) % 26))
+    const at = c.charCodeAt(0) - start + i, letter = (n: number) => String.fromCharCode(start + n)
+    // After (z) come (aa) and (ab).
+    return at < 26 ? letter(at) : letter((Math.floor(at / 26) - 1) % 26) + letter(at % 26)
   })
 
 /** Height of a plot whose shape is settled by its aspect, else undefined. */
@@ -119,7 +128,8 @@ export interface Plan {
   x: Labels
   y: Labels
   y2?: Labels
-  bar?: { labels: Labels; title: string[]; at: number; wide: number }
+  bar?: { labels: Labels; title: string[]; at: number; wide: number; end: number }
+  heading: string[]
   yTitle: string[]
   xTitle: string[]
   y2Title: string[]
@@ -146,6 +156,14 @@ export function engine(s: Style, type: Type, aspect: PublicationAspect, W: numbe
   const out = s.ticks === 'out' ? tick : 0
   const widestOf = (l: Labels) => Math.max(0, ...l.lines.flatMap((t, j) => (l.shown[j] ? t.map((v) => textWidth(v, type)) : [])))
 
+  /** A bar of colours that starts `from` right of the plot, and where it ends. */
+  function measureBar(b: ColourBar, ph: number, from = 0) {
+    const labels = sideLabels(b.axis, ph, W * 0.42, type)
+    const title = b.axis.title ? wrapText(b.axis.title, ph, type, titleSize, 3) : []
+    const at = from + size * 0.8, wide = size * 0.9
+    return { labels, title, at, wide, end: at + wide + size * 0.4 + widestOf(labels) + (title.length ? size * 0.4 + title.length * titleSize * 1.2 : 0) }
+  }
+
   function measure(f: Frame, label: string, spot: PublicationLegend, pw: number, ph: number): Plan {
     const y = sideLabels(f.y, ph, W * 0.42, type)
     const x = bottomLabels(f.x, pw, type)
@@ -155,8 +173,8 @@ export function engine(s: Style, type: Type, aspect: PublicationAspect, W: numbe
       y.shown = x.shown
       y.minor = x.minor
     }
-    const yTitle = f.y.title && !f.y.bare ? wrapText(f.y.title, ph, type, titleSize, 3) : []
-    const xTitle = f.x.title && !f.x.bare ? wrapText(f.x.title, pw, type, titleSize, 3) : []
+    const yTitle = f.y.title && !f.y.bare && !f.y.once ? wrapText(f.y.title, ph, type, titleSize, 3) : []
+    const xTitle = f.x.title && !f.x.bare && !f.x.once ? wrapText(f.x.title, pw, type, titleSize, 3) : []
     const widest = f.y.bare ? 0 : widestOf(y)
     const left = f.y.bare ? inset + out : inset + yTitle.length * titleSize * 1.2 + (yTitle.length ? size * 0.4 : 0) + widest + size * 0.45 + out
     const at = scale(f.x, 0, pw)
@@ -165,18 +183,14 @@ export function engine(s: Style, type: Type, aspect: PublicationAspect, W: numbe
     const y2 = f.y2 && sideLabels(f.y2, ph, W * 0.42, type)
     const y2Title = f.y2?.title && !f.y2.bare ? wrapText(f.y2.title, ph, type, titleSize, 3) : []
     let beside = !y2 ? 0 : f.y2!.bare ? out : size * 0.45 + out + widestOf(y2) + (y2Title.length ? size * 0.4 + y2Title.length * titleSize * 1.2 : 0)
-    let bar: Plan['bar']
-    if (f.bar) {
-      const labels = sideLabels(f.bar.axis, ph, W * 0.42, type)
-      const title = f.bar.axis.title ? wrapText(f.bar.axis.title, ph, type, titleSize, 3) : []
-      bar = { labels, title, at: beside + size * 0.8, wide: size * 0.9 }
-      beside = bar.at + bar.wide + size * 0.4 + widestOf(labels) + (title.length ? size * 0.4 + title.length * titleSize * 1.2 : 0)
-    }
+    const bar = f.bar && measureBar(f.bar, ph, beside)
+    if (bar) beside = bar.end
     const side = spot === 'right' ? legendRows(f.entries, W * 0.36, true, type) : undefined
     const right = inset + Math.max(over, s.marker / 2, beside + (side ? side.width + size : 0))
     const band = spot === 'top' || spot === 'bottom' ? legendRows(f.entries, pw, false, type) : undefined
     const labelled = !!(label || f.heading)
-    const above = (labelled ? size * 1.5 : 0) + (spot === 'top' ? band!.height + size * 0.35 : 0) + (labelled || spot === 'top' ? 0 : size * (f.bar?.over ? 0.75 : 0.4))
+    const heading = !f.heading ? [] : f.wrapHeading ? wrapText(f.heading, pw - (label ? textWidth(label + ' ', type, size, true) : 0), type, size, 4) : [f.heading]
+    const above = (labelled ? size * (1.5 + Math.max(0, heading.length - 1) * 1.15) : 0) + (spot === 'top' ? band!.height + size * 0.35 : 0) + (labelled || spot === 'top' ? 0 : size * (f.bar?.over ? 0.75 : 0.4))
     const depth = f.x.bare ? 0 : x.turned
       ? Math.max(...x.lines.map((l, j) => (x.shown[j] ? textWidth(l[0], type) : 0)))
       : Math.max(...x.lines.map((l) => l.length)) * size * 1.15
@@ -184,7 +198,7 @@ export function engine(s: Style, type: Type, aspect: PublicationAspect, W: numbe
     const titleAt = ticksAt + depth + (xTitle.length ? size * 0.25 : 0)
     const legendAt = titleAt + xTitle.length * titleSize * 1.2 + (spot === 'bottom' ? size * 0.4 : 0)
     const below = legendAt + (spot === 'bottom' ? band!.height : 0) + size * 0.2
-    return { x, y, y2, bar, yTitle, xTitle, y2Title, left, right, above, below, ticksAt, titleAt, legendAt, sideAt: beside + size * 0.8, band, side, label }
+    return { x, y, y2, bar, heading, yTitle, xTitle, y2Title, left, right, above, below, ticksAt, titleAt, legendAt, sideAt: beside + size * 0.8, band, side, label }
   }
 
   const area = (f: Frame, at: { left: number; top: number }, { pw, ph }: { pw: number; ph: number }): Box => {
@@ -246,9 +260,9 @@ export function engine(s: Style, type: Type, aspect: PublicationAspect, W: numbe
     if (q.label) pen.text(q.label, b.left, head, { anchor: 'start', bold: true })
     if (f.heading) {
       const shift = q.label ? textWidth(q.label + ' ', type, size, true) + size * 0.2 : 0
-      pen.text(f.heading, b.left + shift, head, { anchor: 'start', room: edge - b.left - shift - inset })
+      q.heading.forEach((l, k) => pen.text(l, b.left + shift, head + k * size * 1.15, { anchor: 'start', room: edge - b.left - shift - inset }))
     }
-    if (spot === 'top') drawLegend(pen, q.band!, b.left, top + (q.label || f.heading ? size * 1.5 : 0))
+    if (spot === 'top') drawLegend(pen, q.band!, b.left, top + (q.label || f.heading ? size * (1.5 + Math.max(0, q.heading.length - 1) * 1.15) : 0))
     if (f.grid.x) for (const t of q.x.ticks) pen.line(b.x(t.value), b.top, b.x(t.value), b.bottom, s.faint)
     if (f.grid.y) for (const t of q.y.ticks) pen.line(b.left, b.y(t.value), b.right, b.y(t.value), s.faint)
     pen.busy = []
@@ -302,7 +316,7 @@ export function engine(s: Style, type: Type, aspect: PublicationAspect, W: numbe
     }
   }
 
-  function drawBar(pen: Pen, bar: ColourBar, q: NonNullable<Plan['bar']>, b: Box) {
+  function drawBar(pen: Pen, bar: ColourBar, q: NonNullable<Plan['bar']>, b: Pick<Box, 'right' | 'top' | 'bottom'>) {
     const left = b.right + q.at, tall = b.bottom - b.top
     const at = scale(bar.axis, b.bottom, b.top)
     const parts = 64, step = tall / parts
@@ -325,7 +339,7 @@ export function engine(s: Style, type: Type, aspect: PublicationAspect, W: numbe
     }
     q.title.forEach((l, k) => pen.text(l, edge + size * 0.8 + widestOf(q.labels) + titleSize * (0.85 + k * 1.2), (b.top + b.bottom) / 2, { size: titleSize, angle: -90, room: tall }))
   }
-  return { measure, area, freeSpot, draw, inset, size }
+  return { measure, measureBar, drawBar, area, freeSpot, draw, inset, size }
 }
 export type Engine = ReturnType<typeof engine>
 
@@ -400,7 +414,7 @@ export function layout(frames: Frame[], figure: Source, p: Publication, s: Style
     const q = plans[i]
     const b = area(f, { left: q.left, top: top + q.above }, sizes[i])
     draw(pen, f, q, b, spots[i], top, W)
-    if (figure.kind === 'panels') plots.push({ left: b.left, right: b.right, top: b.top, bottom: b.bottom, domain: [f.x.lo, f.x.hi] })
+    if (figure.kind === 'panels') plots.push({ left: b.left, right: b.right, top: b.top, bottom: b.bottom, domain: [f.x.lo, f.x.hi], ...(f.x.reverse ? { reverse: true } : {}) })
     top = b.bottom + q.below + (i + 1 < frames.length ? size * 1.2 : 0)
   })
   if (s.title && figure.source) top = source(pen, figure.source, top)

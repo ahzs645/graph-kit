@@ -3,7 +3,7 @@ import { useState, type ReactNode } from 'react'
 import { gridLimits, panelGrid, type Grid, type GridPanel, type PlainFigure } from '../analysis.js'
 import { plainText } from '../rich-text.js'
 import { blankChart } from '../editor.js'
-import type { Figure } from '../report.js'
+import { splitChart, type Figure, type XYChart } from '../report.js'
 import { Button, Fields, Items, Row, Section } from './editor/surface.js'
 import { drop } from './editor/types.js'
 import { Check, Choice, Num, Text } from './fields.js'
@@ -13,6 +13,15 @@ export function panelName({ title, figure }: GridPanel, i: number) {
   const { options } = figure
   const own = title || options.title || ('yLabel' in options && options.yLabel) || ('unit' in figure && figure.unit) || (figure.kind === 'xy' ? 'No title' : figure.kind)
   return `Panel ${i + 1} · ${plainText(String(own))}`
+}
+
+/** A split that cannot be made counts as too many. */
+const splitCount = (chart: XYChart) => {
+  try {
+    return splitChart(chart).grid.panels.length
+  } catch {
+    return Infinity
+  }
 }
 
 /** A chart the host can add as a panel. */
@@ -54,9 +63,10 @@ export function GridFields({ grid, change, open, fields, charts = [], chosen, on
     choose(panels.length)
   }
   // A grid cannot hold a grid, so its panels are added one by one.
-  const fits = charts.filter(({ figure: f }) => panels.length + (f.kind === 'grid' ? f.panels.length : 1) <= gridLimits.panels)
+  const fits = charts.filter(({ figure: f }) => panels.length + (f.kind === 'grid' ? f.panels.length : f.kind === 'xy' && f.options.split ? splitCount(f) : 1) <= gridLimits.panels)
   const addChart = ({ figure }: NamedChart) => {
-    const own = figure.kind === 'grid' ? figure.panels.map(({ span: _, ...p }) => p) : panelGrid([figure]).panels
+    const whole = figure.kind === 'xy' && figure.options.split ? splitChart(figure).grid : figure
+    const own = whole.kind === 'grid' ? whole.panels.map(({ span: _, ...p }) => p) : panelGrid([whole]).panels
     set({ panels: [...panels, ...own] })
     choose(panels.length)
   }
@@ -109,12 +119,15 @@ export function GridFields({ grid, change, open, fields, charts = [], chosen, on
           <Choice<'match' | 'list'> name="Column widths" value={grid.widths === 'match' ? 'match' : grid.widths ? 'list' : ''} choices={[['', 'Equal'], ['match', 'Same height in the first row'], ['list', 'In proportion']]}
             set={(v) => set({ widths: v === 'match' ? 'match' : v === 'list' ? Array.from({ length: grid.columns }, () => 1) : undefined })} />
           <Choice<'each' | NonNullable<Grid['legend']>> name="Legend" value={grid.legend ?? 'each'} set={(v) => set({ legend: v === 'each' ? undefined : v })}
-            choices={[['each', 'In each panel'], ['top', 'One, above'], ['bottom', 'One, below'], ['right', 'One, on the right']]} />
+            choices={[['each', 'In each panel'], ['auto', 'One, below, when it tells series apart'], ['top', 'One, above'], ['bottom', 'One, below'], ['right', 'One, on the right']]} />
           {Array.isArray(grid.widths) && (grid.widths as number[]).map((w, i) => (
             <Num key={i} name={`Width ${i + 1}`} min={0.1} step={0.1} value={w} set={(n = 0) => set({ widths: (grid.widths as number[]).map((v, j) => (i === j ? n : v)) })} />
           ))}
-          <Check name="One X axis for each column" value={grid.shareX} set={(shareX) => set({ shareX })} />
-          <Check name="One Y axis for each row" value={grid.shareY} set={(shareY) => set({ shareY })} />
+          <Check name="One X axis for each column" value={!!grid.shareX} set={(shareX) => set({ shareX })} />
+          {grid.shareX && <Check name="Same X range in all panels" value={grid.shareX === 'all'} set={(all) => set({ shareX: all ? 'all' : true })} />}
+          <Check name="One Y axis for each row" value={!!grid.shareY} set={(shareY) => set({ shareY })} />
+          {grid.shareY && <Check name="Same Y range in all panels" value={grid.shareY === 'all'} set={(all) => set({ shareY: all ? 'all' : true })} />}
+          <Choice<'each' | 'outer'> name="Axis titles" value={grid.axisTitles ?? 'each'} set={(v) => set({ axisTitles: v === 'outer' ? 'outer' : undefined })} choices={[['each', 'On the outer panels'], ['outer', 'Once for the figure']]} />
         </Fields>
       </Section>
     </>

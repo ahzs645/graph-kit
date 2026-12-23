@@ -1,6 +1,7 @@
 /** The view, axes, labels, lines and size of a line, scatter or bar chart. */
 import type { ReactNode } from 'react'
 import { Check, Choice, Colour, Dash, Num, Position, Text } from '../fields.js'
+import { CountFields } from './SplitFields.js'
 import { NonPositive, RightAxis, ScaleChoice, ShadeFields } from '../LayerFields.js'
 import { plainText } from '../../report.js'
 import { Button, Fields, Items, Row, Section, Surface } from './surface.js'
@@ -21,7 +22,7 @@ export function ViewFields({ chart, onChange }: Editable) {
           const view = v!
           change({
             view, horizontal: undefined, stacked: undefined, dataLabels: undefined, maxGap: undefined,
-            ...(view === 'bar' ? { xScale: o.xScale === 'time' ? 'time' : undefined, yScale: undefined, nonPositive: undefined, y2Label: undefined, y2Min: undefined, y2Max: undefined, y2Scale: undefined } : {}),
+            ...(view === 'bar' ? { xScale: o.xScale === 'time' ? 'time' : undefined, yScale: undefined, nonPositive: undefined, y2Label: undefined, y2Min: undefined, y2Max: undefined, y2Scale: undefined, y2Reverse: undefined } : {}),
           })
         }} />
       {o.view === 'bar' && (
@@ -96,6 +97,7 @@ export function AxesFields({ chart, onChange }: Editable) {
         <Fields>
           <Text wide name="X axis title" setting="xLabel" value={o.xLabel} set={(xLabel) => change({ xLabel })} />
           <ScaleChoice chart={chart} change={onChange} axis="x" />
+          <Check name="Reverse the X axis" title={'Runs from high to low, such as wavenumbers'} value={o.xReverse} set={(xReverse) => change({ xReverse })} />
           {!o.categories && (
             <>
               <Position name="X minimum" setting="xMin" time={time} value={o.xMin} set={(xMin) => change({ xMin })} />
@@ -110,6 +112,7 @@ export function AxesFields({ chart, onChange }: Editable) {
         <Fields>
           <Text wide name="Y axis title" setting="yLabel" value={o.yLabel} set={(yLabel) => change({ yLabel })} />
           <ScaleChoice chart={chart} change={onChange} axis="y" />
+          <Check name="Reverse the Y axis" title={'Runs from high to low, such as depth or pressure'} value={o.yReverse} set={(yReverse) => change({ yReverse })} />
           <Num name="Y minimum" setting="yMin" value={o.yMin} set={(yMin) => change({ yMin })} />
           <Num name="Y maximum" value={o.yMax} set={(yMax) => change({ yMax })} />
           {!o.yTicks && !o.yScale && <Num name="Y interval" value={o.yStep} min={0} set={(yStep) => change({ yStep })} />}
@@ -203,6 +206,7 @@ export function ChartStyleFields({ chart, onChange }: Editable) {
       <AxesFields {...own} />
       <LineFields {...own} />
       <RangeFields {...own} />
+      {chart.series.length > 0 && <CountFields {...own} />}
       <SizeFields {...own} />
     </Surface>
   )

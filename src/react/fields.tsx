@@ -1,5 +1,6 @@
 /** Labelled controls that give undefined for an empty value. Each shows what is wrong with its value right below it. */
 import { createContext, useContext, useId, type ReactNode } from 'react'
+import { hatches, type Hatch } from '../print-hatch.js'
 import { parseTime } from '../report-time.js'
 
 /** The control whose change the chart cannot be drawn with, and why. `pending` while the author still types. */
@@ -110,6 +111,11 @@ export function Dash({ name = 'Line style', value, usual, set, ...shared }: Omit
   const now = value ?? usual
   return <Choice name={name} value={now} set={(v) => set(v ?? '')} choices={[...dashChoices, ...(dashChoices.some(([v]) => v === now) ? [] : [[now, now] as const])]} {...shared} />
 }
+const hatchNames: Record<Hatch, string> = { diagonal: 'Diagonal', 'back-diagonal': 'Back diagonal', cross: 'Crossed diagonal', horizontal: 'Horizontal', vertical: 'Vertical', grid: 'Grid' }
+/** Lines within a bar or an area. */
+export const HatchField = ({ name = 'Hatching', value, set, ...shared }: Partial<Shared> & { value: Hatch | null | undefined; set: (v: Hatch | undefined) => void }) => (
+  <Choice<Hatch> name={name} value={value ?? undefined} set={set} title="Tells areas apart without colour" choices={[['', 'None'], ...hatches.map((v) => [v, hatchNames[v]] as const)]} {...shared} />
+)
 /** A position on an axis: a number, or a day on a date axis. */
 export function Position({ name, value, set, time, placeholder = 'Auto', hideLabel, ...shared }: Shared & { value: number | undefined; set: (v: number | undefined) => void; time?: boolean; placeholder?: string; hideLabel?: boolean }) {
   if (!time) return <Num name={name} value={value} set={set} placeholder={placeholder} hideLabel={hideLabel} {...shared} />

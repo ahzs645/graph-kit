@@ -5,6 +5,8 @@ import { chartCells, csvRow } from './report-data.js'
 import { pageSettings, readPublication, type Publication, type PublicationTarget } from './publication.js'
 import { readDistribution, type DistributionChart } from './report-distribution.js'
 import { outlierLimit, whiskerRules, type Whiskers } from './report-box.js'
+import { readHatch, type Hatch } from './print-hatch.js'
+import { readColorScale, type ColorScale } from './report-color.js'
 import { readXYChart, type AxisLabel, type XYChart } from './report-xy.js'
 
 export type Extent = readonly [number, number]
@@ -27,6 +29,8 @@ export type Trace = MarkerStyle & {
   grades?: boolean
   /** Omit from the artwork while keeping the observations in JSON and CSV. */
   hidden?: boolean
+  /** Lines over the area or the band. */
+  hatch?: Hatch
   points: readonly Observation[]
 }
 export type Guide = { value: number; label: string; color?: string; dashed?: boolean; extendScale?: boolean }
@@ -38,6 +42,8 @@ export type Panel = {
   series: readonly Trace[]
   domain?: Extent
   references?: readonly Guide[]
+  /** Values grow downwards. */
+  yReverse?: boolean
 }
 type Metadata = { version: 1; source?: string; publication?: Publication; options: { title: string; description?: string } }
 export type Panels = Metadata & {
@@ -54,6 +60,8 @@ export type Panels = Metadata & {
   /** Labelled vertical lines through every panel. */
   markers?: readonly AxisLabel[]
   maxGap?: number
+  /** Values of X grow to the left, as wavenumbers usually do. */
+  xReverse?: boolean
 }
 export type Bins = Metadata & {
   kind: 'histogram'
@@ -63,6 +71,9 @@ export type Bins = Metadata & {
   above: number
   missing: number
   markers?: readonly AxisLabel[]
+  hatch?: Hatch
+  /** Print the number of readings with the title of the counts. */
+  showN?: boolean
 }
 export type BoxSummary = {
   /** Ends of the whiskers. `whiskers` on the figure says what they are. */
@@ -76,10 +87,14 @@ export type Boxes = Metadata & {
   kind: 'box'
   unit: string
   /** Boxes of one label stand together, told apart by the colour of their group. */
-  boxes: readonly { label: string; group?: string; summary: BoxSummary | null }[]
+  boxes: readonly { label: string; group?: string; summary: BoxSummary | null; /** For a box without a group. */ color?: string }[]
   whiskers?: Whiskers
   /** Colours of the groups, in the order in which the groups first appear. */
   colors?: readonly string[]
+  /** Hatching of the groups, in the same order. Null has none. */
+  hatches?: readonly (Hatch | null)[]
+  /** False leaves out the number of readings beside each label. */
+  showN?: boolean
   /** Title of the axis of labels. */
   labelTitle?: string
   scale?: 'log'
@@ -91,6 +106,12 @@ export type Matrix = Metadata & {
   rows: readonly string[]
   columns: readonly string[]
   cells: readonly (readonly (number | null)[])[]
+  /** Colours of the cells, with a bar beside them. A two-sided palette with a `center` suits correlations. */
+  colorScale?: ColorScale
+  /** False leaves the cells without their numbers. */
+  showValues?: boolean
+  /** Decimals of the numbers in the cells, 0 to 6. */
+  decimals?: number
 }
 export type Radar = Metadata & {
   kind: 'radar'
@@ -115,17 +136,19 @@ export type Grid = Metadata & {
   widths?: 'match' | readonly number[]
   /** Space between panels, 3 mm by default. */
   gapMm?: number
-  /** One X range for each column, labelled under its lowest panel. */
-  shareX?: boolean
-  /** One Y range for each row, labelled on its first panel. */
-  shareY?: boolean
-  /** A legend in each panel, which is the default, or one for the figure. */
-  legend?: 'each' | 'top' | 'bottom' | 'right'
+  /** One X range for each column, or with 'all' for every panel, labelled under the lowest panel of a column. */
+  shareX?: boolean | 'all'
+  /** One Y range for each row, or with 'all' for every panel, labelled on the first panel of a row. */
+  shareY?: boolean | 'all'
+  /** 'outer' prints an axis title that all panels have once, below or beside the whole figure. */
+  axisTitles?: 'each' | 'outer'
+  /** A legend in each panel, which is the default, or one for the figure. 'auto' is one below, and none for one entry. */
+  legend?: 'each' | 'top' | 'bottom' | 'right' | 'auto'
 }
 export type AnalysisFigure = Panels | Bins | Boxes | Matrix | Radar | Grid
 export const isAnalysisKind = (value: unknown) =>
   typeof value === 'string' && ['panels', 'histogram', 'box', 'matrix', 'radar', 'grid'].includes(value)
-export const gridLimits = { panels: 24, columns: 6, readings: 200_000 } as const
+export const gridLimits = { panels: 48, columns: 12, readings: 200_000 } as const
 
 function finite(value: unknown) {
   check(number(value), 'expected a finite measurement')
@@ -158,6 +181,11 @@ function position(v: unknown) {
 }
 const optionalDomain = (raw: Record<string, unknown>) =>
   raw.domain === undefined ? {} : { domain: extent(raw.domain) }
+const flag = (raw: Record<string, unknown>, key: string, usual = false) => {
+  const value = raw[key] ?? usual
+  check(typeof value === 'boolean', `${key} is true or false`)
+  return value
+}
 const nullable = (v: unknown) => (v === null ? null : finite(v))
 
 /** Rebuild from an allowlist. No SVG fragments, styles, filenames or callbacks from JSON. */
@@ -211,6 +239,7 @@ export function readAnalysis(input: unknown): AnalysisFigure {
           ...(s.marksOnly ? { marksOnly: true } : {}),
           ...(s.dashed ? { dashed: true } : {}),
           ...(s.area ? { area: true } : {}),
+          ...(s.hatch === undefined ? {} : { hatch: readHatch(s.hatch) }),
           ...(s.ends ? { ends: true } : {}),
           ...(s.grades ? { grades: true } : {}),
           ...(s.lineOnly ? { lineOnly: true } : {}),
@@ -223,6 +252,7 @@ export function readAnalysis(input: unknown): AnalysisFigure {
       )
       const panel: Panel = { label: label(p.label), unit: label(p.unit), series, ...optionalDomain(p) }
       if (p.yLabel !== undefined) panel.yLabel = label(p.yLabel)
+      if (flag(p, 'yReverse')) panel.yReverse = true
       if (p.references !== undefined) {
         panel.references = many(p.references, 16, 0).map((item) => {
           const r = record(item)
@@ -255,6 +285,7 @@ export function readAnalysis(input: unknown): AnalysisFigure {
       )
       out.ticks = ticks
     }
+    if (flag(data, 'xReverse')) out.xReverse = true
     if (data.marker !== undefined) out.marker = finite(data.marker)
     if (data.markers !== undefined) out.markers = many(data.markers, 16, 0).map(position)
     if (data.maxGap !== undefined) {
@@ -303,6 +334,8 @@ export function readAnalysis(input: unknown): AnalysisFigure {
       below: count(data.below),
       above: count(data.above),
       missing: count(data.missing),
+      ...(data.hatch === undefined ? {} : { hatch: readHatch(data.hatch) }),
+      ...(flag(data, 'showN') ? { showN: true } : {}),
     }
   }
   if (kind === 'matrix') {
@@ -311,13 +344,20 @@ export function readAnalysis(input: unknown): AnalysisFigure {
     const cells = many(data.cells, rows.length, rows.length).map((r) =>
       many(r, columns.length, columns.length).map(nullable),
     )
-    return { ...meta, kind, unit, rows, columns, cells }
+    const out: Matrix = { ...meta, kind, unit, rows, columns, cells }
+    if (data.colorScale !== undefined) out.colorScale = readColorScale(data.colorScale)
+    if (flag(data, 'showValues', true) === false) out.showValues = false
+    if (data.decimals !== undefined) {
+      check(Number.isInteger(data.decimals) && (data.decimals as number) >= 0 && (data.decimals as number) <= 6, 'the numbers of a matrix have 0 to 6 decimals')
+      out.decimals = data.decimals as number
+    }
+    return out
   }
   check(kind === 'box', 'unsupported analysis figure')
   const boxes = many(data.boxes, 360).map((entry) => {
     const b = record(entry),
       name = label(b.label)
-    const group = b.group === undefined ? {} : { group: label(b.group) }
+    const group = { ...(b.group === undefined ? {} : { group: label(b.group) }), ...(b.color === undefined ? {} : { color: color(b.color) }) }
     if (b.summary === null) return { label: name, ...group, summary: null }
     const v = record(b.summary)
     const [min, q1, median, q3, max] = [v.min, v.q1, v.median, v.q3, v.max].map(finite)
@@ -342,6 +382,8 @@ export function readAnalysis(input: unknown): AnalysisFigure {
     box.whiskers = data.whiskers as Whiskers
   }
   if (data.colors !== undefined) box.colors = many(data.colors, 12, 0).map((v) => color(v))
+  if (data.hatches !== undefined) box.hatches = many(data.hatches, 12, 0).map((v) => (v === null ? null : readHatch(v)))
+  if (flag(data, 'showN', true) === false) box.showN = false
   if (data.labelTitle !== undefined) box.labelTitle = label(data.labelTitle)
   if (data.domain !== undefined) box.domain = extent(data.domain)
   if (data.scale !== undefined && data.scale !== 'linear') {
@@ -372,6 +414,7 @@ function readGrid(data: Record<string, unknown>, meta: Metadata): Grid {
     try {
       const { kind } = record(raw.figure)
       check(kind !== 'grid', 'a grid cannot hold another grid')
+      check(kind !== 'xy' || record(record(raw.figure).options).split === undefined, 'a panel is one chart, not a split one. Turn the split off, or turn it into panels first')
       figure = kind === 'xy' ? readXYChart(raw.figure) : kind === 'distribution' ? readDistribution(raw.figure) : (readAnalysis(raw.figure) as PlainFigure)
     } catch (error) {
       throw new Error((error as Error).message.replace('GraphKit: ', `GraphKit: panel ${i + 1}: `))
@@ -401,11 +444,15 @@ function readGrid(data: Record<string, unknown>, meta: Metadata): Grid {
   for (const key of ['shareX', 'shareY'] as const) {
     const value = data[key]
     if (value === undefined) continue
-    check(typeof value === 'boolean', 'invalid ' + key)
+    check(typeof value === 'boolean' || value === 'all', 'invalid ' + key)
     out[key] = value
   }
+  if (data.axisTitles !== undefined) {
+    check(data.axisTitles === 'each' || data.axisTitles === 'outer', 'axis titles are on each panel or outer')
+    out.axisTitles = data.axisTitles
+  }
   if (data.legend !== undefined) {
-    check(['each', 'top', 'bottom', 'right'].includes(data.legend as string), 'a grid legend is each, top, bottom or right')
+    check(['each', 'top', 'bottom', 'right', 'auto'].includes(data.legend as string), 'a grid legend is each, top, bottom, right or auto')
     out.legend = data.legend as Grid['legend']
   }
   return out

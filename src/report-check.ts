@@ -3,7 +3,7 @@ import type { Entry } from './print-layout.js'
 import type { TextMark } from './print-pen.js'
 import { plainText } from './rich-text.js'
 
-export const checkRules = ['example', 'text-size', 'text-squeezed', 'line-width', 'overlap', 'cut', 'outside', 'error-bars', 'unequal-axes', 'axis-title', 'unit', 'legend', 'colour-blind', 'grey', 'faint', 'crowded', 'few-readings', 'whiskers', 'size'] as const
+export const checkRules = ['example', 'text-size', 'text-squeezed', 'line-width', 'overlap', 'cut', 'outside', 'error-bars', 'unequal-axes', 'axis-title', 'unit', 'legend', 'colour-blind', 'grey', 'faint', 'crowded', 'split', 'few-readings', 'whiskers', 'size'] as const
 export type CheckRule = (typeof checkRules)[number]
 export interface Finding {
   rule: CheckRule
@@ -53,7 +53,7 @@ const some = (names: string[], most = 3) => names.slice(0, most).map(quote).join
 export function colourFindings(entries: readonly Entry[]): Finding[] {
   const out: Finding[] = []
   const marks = (e: Entry) => (e.mark === 'dot' || e.dots ? (e.shape ?? 'circle') + (e.open ? ' open' : '') : '')
-  const look = (e: Entry) => (e.mark === 'bar' || e.mark === 'fill' ? e.mark : [e.mark, e.mark === 'line' ? (e.dash ?? '') : '', marks(e)].join('/'))
+  const look = (e: Entry) => (e.mark === 'bar' || e.mark === 'fill' ? e.mark + (e.hatch ?? '') : [e.mark, e.mark === 'line' ? (e.dash ?? '') : '', marks(e)].join('/'))
   const alike = (a: Entry, b: Entry) => look(a) === look(b)
   const same: string[] = [], grey: string[] = []
   const blind = new Map<string, string[]>()

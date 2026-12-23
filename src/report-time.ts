@@ -42,7 +42,8 @@ export function withTimes(data: Record<string, unknown>): Record<string, unknown
 }
 
 const minute = 60000, hour = 60 * minute, day = 24 * hour
-const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
+export const weekdayNames = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun']
+export const monthNames = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
 type Unit = 'minute' | 'hour' | 'day' | 'month' | 'year'
 interface Step {
   unit: Unit
@@ -85,7 +86,7 @@ export function moments(unit: Unit, every: number, lo: number, hi: number): numb
 export function timeLabels(unit: Unit, values: readonly number[]): string[][] {
   let last = ''
   return values.map((v) => {
-    const t = new Date(v), year = String(t.getUTCFullYear()), month = months[t.getUTCMonth()], date = t.getUTCDate() + ' ' + month + ' ' + year
+    const t = new Date(v), year = String(t.getUTCFullYear()), month = monthNames[t.getUTCMonth()], date = t.getUTCDate() + ' ' + month + ' ' + year
     if (unit === 'year') return [year]
     const [first, group] = unit === 'month' ? [month, year] : unit === 'day' ? [String(t.getUTCDate()), month + ' ' + year] : [pad(t.getUTCHours()) + ':' + pad(t.getUTCMinutes()), date]
     if (group === last) return [first]

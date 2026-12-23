@@ -15,13 +15,15 @@ export interface Axis {
   minor?: number[]
   /** Names of groups, without tick marks. */
   category?: boolean
-  /** Runs down the page or to the left. */
+  /** Runs to the left, or down the page. */
   reverse?: boolean
   log?: boolean
   /** Ticks at decades, or at months and years, chosen for the room there is. */
   auto?: 'decades' | 'time'
   /** Ticks without labels or a title, for a plot that shares them with its neighbour. */
   bare?: boolean
+  /** The title is printed once for several plots, not on this one. */
+  once?: boolean
   format?: (v: number) => string
 }
 /** Ticks with the lines of each label, and which labels are printed. */
@@ -139,7 +141,7 @@ function dateLabels(axis: Axis, width: number, type: Type): Labels {
     const clash = (i: number, j: number, k: number) => Math.abs(at(values[j]) - at(values[i])) < (wide(lines[i][k]) + wide(lines[j][k])) / 2 + gap
     if (seconds.length > 1 && clash(seconds[0], seconds[1], 1)) lines[seconds.shift()!].pop()
     if (values.some((_, i) => i && clash(i - 1, i, 0)) || seconds.some((j, i) => i && clash(seconds[i - 1], j, 1))) continue
-    const minor = between.map(([u, n]) => moments(u, n, axis.lo, axis.hi)).find((v) => v.length > 1 && (at(v[v.length - 1]) - at(v[0])) / (v.length - 1) >= type.size * 0.35)
+    const minor = between.map(([u, n]) => moments(u, n, axis.lo, axis.hi)).find((v) => v.length > 1 && Math.abs(at(v[v.length - 1]) - at(v[0])) / (v.length - 1) >= type.size * 0.35)
     found = { ticks: values.map((value, i) => ({ value, label: lines[i].join(' ') })), lines, shown: values.map(() => true), turned: false, minor: minor?.filter((v) => !values.includes(v)) ?? [] }
     if (values.length > 1) return found
   }

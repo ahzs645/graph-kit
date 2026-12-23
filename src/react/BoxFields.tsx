@@ -3,7 +3,7 @@ import { useState } from 'react'
 import { boxCaption, pasteBoxes, plainText, reportColors, whiskerRules, type Boxes, type Whiskers } from '../report.js'
 import { Button, Fields, Row, Section } from './editor/surface.js'
 import { drop, reason } from './editor/types.js'
-import { Area, Choice, Colour, Num, Text } from './fields.js'
+import { Area, Check, Choice, Colour, HatchField, Num, Text } from './fields.js'
 
 const names: Record<Whiskers, string> = { tukey: 'Last reading within 1.5 IQR', range: 'Lowest and highest reading', 'p5-p95': '5th and 95th percentile', 'p10-p90': '10th and 90th percentile' }
 type BoxEdit = { figure: Boxes; change: (figure: Boxes) => void }
@@ -66,6 +66,18 @@ export function BoxGroups({ figure: f, change }: BoxEdit) {
             <Colour key={name} name={`Colour of ${plainText(name)}`} value={f.colors?.[i]} usual={groups.length ? reportColors[i % reportColors.length] : '#b5d0cb'}
               set={(color) => set({ colors: (groups.length ? groups : ['']).map((_, j) => (i === j ? color : (f.colors?.[j] ?? reportColors[j % reportColors.length]))) })} />
           ))}
+        </Fields>
+      </Section>
+      <Section name="Hatching and number of readings">
+        <Fields>
+          {(groups.length ? groups : ['Boxes']).map((name, i) => (
+            <HatchField key={name} name={`Hatching of ${plainText(name)}`} value={f.hatches?.[i]}
+              set={(hatch) => {
+                const next = (groups.length ? groups : ['']).map((_, j) => (i === j ? hatch ?? null : f.hatches?.[j] ?? null))
+                set({ hatches: next.some(Boolean) ? next : undefined })
+              }} />
+          ))}
+          <Check name="Print n beside each label" value={f.showN !== false} set={(v) => set({ showN: v ? undefined : false })} />
         </Fields>
       </Section>
       <Section name="Whiskers" note={<>For the caption: {boxCaption(f)}</>}>

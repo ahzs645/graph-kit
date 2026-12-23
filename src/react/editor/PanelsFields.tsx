@@ -1,6 +1,6 @@
 /** The plots of a panels figure: each plot, its traces and its reference values, with one chosen at a time. */
 import { plainText, reportColors, type Panel, type Panels } from '../../report.js'
-import { Check, Choice, Colour, Num, Text } from '../fields.js'
+import { Check, Choice, Colour, HatchField, Num, Text } from '../fields.js'
 import { MarkerFields } from './ChartSeriesFields.js'
 import { Button, Fields, Items, Row, Section } from './surface.js'
 import { place } from './types.js'
@@ -28,6 +28,7 @@ function Traces({ panel: p, patch }: PanelEdit) {
               {([['area', 'Fill under the line'], ['ends', 'Mark the start and end'], ['grades', 'Grade bars']] as const).map(([option, name]) => (
                 <Check key={option} name={name} value={s[option] === true} set={(v) => update({ [option]: v ?? false })} />
               ))}
+              {(s.area || s.hatch || s.points.some((q) => q.range)) && <HatchField value={s.hatch} set={(hatch) => update({ hatch })} />}
               {s.band !== undefined && <Text name="Range label" value={s.band} set={(band = '') => update({ band })} />}
             </Fields>
           )
@@ -81,6 +82,7 @@ export function PanelsFields({ figure: f, change }: { figure: Panels; change: (f
               <Fields>
                 <Text name="Panel label" value={panel.label} set={(label = '') => patch({ label })} />
                 <Text name="Panel units" setting="panelUnit" value={panel.unit} set={(unit = '') => patch({ unit })} />
+                <Check name="Reverse the values" title="Runs from high to low" value={panel.yReverse} set={(yReverse) => patch({ yReverse })} />
               </Fields>
               <Traces panel={panel} patch={patch} />
               <References panel={panel} patch={patch} />
@@ -95,6 +97,7 @@ export function PanelsAxes({ figure: f, change }: { figure: Panels; change: (fig
   return (
     <Fields>
       <Text wide name="Horizontal axis" setting="xLabel" value={f.xLabel} set={(xLabel = '') => change({ ...f, xLabel })} />
+      <Check name="Reverse the horizontal axis" title="Runs from high to low, such as wavenumbers" value={f.xReverse} set={(v) => change({ ...f, xReverse: v })} />
       <Check name="Include zero on automatic axes" value={f.zeroBaseline} set={(v) => change({ ...f, zeroBaseline: v ?? false })} />
       <Check name="Grid lines" value={f.grid ?? true} set={(v) => change({ ...f, grid: v ?? false })} />
       <Check name="Vertical grid" value={f.verticalGrid} set={(v) => change({ ...f, verticalGrid: v ?? false })} />

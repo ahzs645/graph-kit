@@ -4,7 +4,9 @@ import type { Bins, Extent, Grid, Matrix, Panels, PlainFigure, Radar } from './a
 import { gradeBar, limits, traceRuns } from './analysis-svg.js'
 import { numbers, reach, together, type Axis, type Reach } from './print-axes.js'
 import { layoutGrid } from './print-grid.js'
-import { drawLegend, heading, layout, legendRows, source, type Entry, type Frame } from './print-layout.js'
+import { corner4, drawLegend, engine, heading, layout, legendRows, source, type ColourBar, type Entry, type Frame } from './print-layout.js'
+import { colorScale, textOn } from './report-color.js'
+import { nText, splitChart } from './report-split.js'
 import { paper, Pen, place, pt, styleOf, uprights, whisker, type Source, type Style } from './print-pen.js'
 import { referenceLines, xyFrame } from './print-xy.js'
 import type { PlotArea } from './profile.js'
@@ -67,14 +69,14 @@ function panelFrames(a: Panels, p: Publication, s: Style, pen: Pen): Frame[] {
       const runs = traceRuns(v.points, false, a.maxGap)
       return { v, runs, dash: v.dashed ? pen.dash('7 5') : '', dots: (run: { length: number }) => v.marksOnly || !!v.marker || (run.length < 45 && !v.dashed && !v.area && !v.lineOnly) || run.length === 1 }
     })
-    const xAxis: Axis = { lo: domain[0], hi: domain[1], title: index === seen.length - 1 ? a.xLabel : undefined, fixed: a.ticks?.filter((t) => t.value >= domain[0] && t.value <= domain[1]) }
+    const xAxis: Axis = { lo: domain[0], hi: domain[1], title: index === seen.length - 1 ? a.xLabel : undefined, reverse: !!a.xReverse, fixed: a.ticks?.filter((t) => t.value >= domain[0] && t.value <= domain[1]) }
     const graded = visible.some((v) => v.grades)
     const strip = graded ? s.size * 2.4 : 0
     const on = p.grid ? p.grid === 'major' : p.preset !== 'journal' && a.grid !== false
     return {
       heading: panel.yLabel !== undefined ? panel.label : undefined,
       x: xAxis,
-      y: { lo: yd[0], hi: yd[1], title },
+      y: { lo: yd[0], hi: yd[1], title, reverse: !!panel.yReverse },
       shape: p.preset === 'journal' ? (seen.length > 1 ? 2 : 1.5) : seen.length > 1 ? 934 / 164 : 934 / 288,
       grid: { x: p.grid ? on : p.preset !== 'journal' && !!a.verticalGrid, y: on },
       strip,
@@ -82,7 +84,7 @@ function panelFrames(a: Panels, p: Publication, s: Style, pen: Pen): Frame[] {
         ...short.map(({ v, runs, dash, dots }): Entry => ({
           label: [v.name, v.band].filter(Boolean).join(', '),
           color: v.color!, dash, shape: v.marker, open: v.open,
-          mark: v.bandOnly ? 'fill' : v.marksOnly ? 'dot' : 'line',
+          mark: v.bandOnly ? 'fill' : v.marksOnly ? 'dot' : 'line', ...(v.bandOnly && v.hatch ? { hatch: v.hatch } : {}),
           dots: !v.bandOnly && !v.marksOnly && runs.some((r) => r.length > 1 && dots(r)),
         })),
         ...guides.filter((g) => g.label.trim()).map((g): Entry => ({ label: g.label, color: g.color!, mark: 'line', dash: g.dashed ? pen.dash('6 4') : '', width: s.rule })),
@@ -94,8 +96,10 @@ function panelFrames(a: Panels, p: Publication, s: Style, pen: Pen): Frame[] {
         for (const { v } of short) {
           if (!v.band || (v.marksOnly && !v.bandOnly)) continue
           for (const run of traceRuns(v.points, true, a.maxGap)) {
-            if (run.length > 1) pen.area([...run.map((t) => at(t.x, t.range![0])), ...run.map((t) => at(t.x, t.range![1])).reverse()], v.color!, v.bandOnly ? 0.3 : 0.18)
-            else pen.path(run[0].range!.map((y) => at(run[0].x, y)), b, v.color!, s.line * 2)
+            const shape = [...run.map((t) => at(t.x, t.range![0])), ...run.map((t) => at(t.x, t.range![1])).reverse()]
+            if (run.length > 1) pen.area(shape, v.color!, v.bandOnly ? 0.3 : 0.18)
+            if (run.length > 1 && v.hatch) pen.hatch(shape, v.color!, v.hatch)
+            if (run.length === 1) pen.path(run[0].range!.map((y) => at(run[0].x, y)), b, v.color!, s.line * 2)
           }
         }
         refs.draw(b, pen, xAxis, { lo: yd[0], hi: yd[1] })
@@ -107,14 +111,16 @@ function panelFrames(a: Panels, p: Publication, s: Style, pen: Pen): Frame[] {
             const from = run[i]
             if (t.x <= from.x) return
             const h = (gradeBar(((t.y! - from.y!) / (t.x - from.x)) * 100) / 21) * strip * 0.42
-            pen.rect(b.x(from.x), foot - Math.max(0, h), b.x(t.x) - b.x(from.x), Math.abs(h), v.color!, 0.48)
+            pen.rect(Math.min(b.x(from.x), b.x(t.x)), foot - Math.max(0, h), Math.abs(b.x(t.x) - b.x(from.x)), Math.abs(h), v.color!, 0.48)
           })
           pen.line(b.left, foot, b.right, foot, s.ink)
         }
         // Lines first, so that no line crosses the marks of another series.
         for (const { v, runs, dash } of short) for (const run of runs) {
           const points = run.map((t) => at(t.x, t.y!))
-          if (v.area && run.length > 1) pen.area([[points[0][0], b.bottom], ...points, [points[points.length - 1][0], b.bottom]], v.color!, 0.14)
+          const shape: Point[] = [[points[0][0], b.bottom], ...points, [points[points.length - 1][0], b.bottom]]
+          if (v.area && run.length > 1) pen.area(shape, v.color!, 0.14)
+          if (v.area && run.length > 1 && v.hatch) pen.hatch(shape, v.color!, v.hatch)
           if (run.length > 1 && !v.marksOnly && !v.bandOnly) pen.path(points, b, v.color!, s.line, dash)
         }
         for (const { v, runs, dots } of short) {
@@ -145,10 +151,11 @@ function histogramFrame(a: Bins, p: Publication, s: Style): Frame {
   return {
     // Readings outside the bins are part of the result and stay on the figure.
     x: { lo: a.bins[0].from, hi: last.to, title: a.unit + (aside ? ` (${aside})` : '') },
-    y: { lo: 0, hi: high, title: 'Count' },
+    y: { lo: 0, hi: high, title: 'Count' + (a.showN ? ` (${nText([a.bins.reduce((n, v) => n + v.count, a.below + a.above)])})` : '') },
     shape: p.preset === 'journal' ? 1.5 : 934 / 300, entries: [], grid: { x: false, y: p.grid ? p.grid === 'major' : p.preset !== 'journal' },
     paint(b, pen) {
-      for (const bin of a.bins) if (bin.count) pen.rect(b.x(bin.from), b.y(bin.count), b.x(bin.to) - b.x(bin.from), b.bottom - b.y(bin.count), bin.color!, 1, a.bins.length > 80 ? '' : s.ink)
+      for (const bin of a.bins) if (bin.count) if (a.hatch) pen.hatched(corner4(b.x(bin.from), b.y(bin.count), b.x(bin.to) - b.x(bin.from), b.bottom - b.y(bin.count)), bin.color!, a.hatch)
+      else pen.rect(b.x(bin.from), b.y(bin.count), b.x(bin.to) - b.x(bin.from), b.bottom - b.y(bin.count), bin.color!, 1, a.bins.length > 80 ? '' : s.ink)
       uprights(pen, b, (a.markers ?? []).map((m) => ({ value: m.value, label: m.label })))
     },
   }
@@ -163,11 +170,30 @@ function matrixArt(a: Matrix, p: Publication, s: Style, pen: Pen) {
   }
   const rows = a.rows.map((r) => wrapText(r, W * 0.32, pen.type, size, 2))
   const left = 1 + Math.max(...rows.flat().map((r) => Math.min(W * 0.32, textWidth(r, pen.type)))) + size * 0.5
-  const cell = (W - left - 1) / a.columns.length
   const values = a.cells.flat().filter((v): v is number => v !== null)
   const [lo, hi] = limits(values)
-  const show = (v: number | null) => (v === null ? '—' : String(Number(v.toPrecision(4))).replace('-', '−'))
-  const widest = Math.max(...a.cells.flat().map((v) => textWidth(show(v), pen.type)))
+  const printed = a.showValues !== false
+  // Rounded to zero, a small negative number has no minus sign.
+  const text = (v: number) => (a.decimals === undefined ? String(Number(v.toPrecision(4))) : v.toFixed(a.decimals).replace(/^-(?=[0.]*$)/, ''))
+  const show = (v: number | null) => (v === null ? '—' : text(v).replace('-', '−'))
+  const colours = a.colorScale && colorScale(a.colorScale, values)
+  const lines = size * (rows.some((r) => r.length > 1) ? 2.5 : 1.7)
+  let cell = (W - left - 1) / a.columns.length, tall = lines
+  // The bar takes its room from the cells, and their height settles which of its numbers fit.
+  const sheet = engine(s, pen.type, { mode: 'free' }, W)
+  let bar: ColourBar | undefined, plan: ReturnType<typeof sheet.measureBar> | undefined
+  if (colours && a.colorScale!.bar !== false) bar = {
+    axis: { lo: colours.lo, hi: colours.hi, title: a.colorScale!.label ?? a.unit, ...(colours.log ? { log: true, auto: 'decades' as const } : {}) },
+    color: colours.color, under: colours.under, over: colours.over,
+  }
+  if (colours) for (let round = 0; round < 3; round++) {
+    if (bar) plan = sheet.measureBar(bar, tall * a.rows.length)
+    cell = (W - left - 1 - (plan?.end ?? 0)) / a.columns.length
+    // Close to square, as such tables of a method against itself usually are.
+    tall = Math.max(lines, Math.min(cell, size * 4))
+  }
+  const right = left + cell * a.columns.length
+  const widest = printed ? Math.max(...a.cells.flat().map((v) => textWidth(show(v), pen.type))) : size * 1.4
   check(cell >= widest * 0.75, `${a.columns.length} columns need a greater printed width or smaller text`)
   let heads = a.columns.map((c) => wrapText(c, cell - size * 0.3, pen.type, size, 3))
   const turned = heads.some((h) => h.some((l) => textWidth(l, pen.type) > cell))
@@ -179,21 +205,32 @@ function matrixArt(a: Matrix, p: Publication, s: Style, pen: Pen) {
     else h.forEach((l, k) => pen.text(l, x, top + deep - size * (0.5 + (h.length - 1 - k) * 1.15)))
   })
   top += deep
-  const tall = size * (rows.some((r) => r.length > 1) ? 2.5 : 1.7)
   const start = top
   a.cells.forEach((row, i) => {
     rows[i].forEach((l, k) => pen.text(l, left - size * 0.5, top + tall / 2 + size * (0.35 + (k - (rows[i].length - 1) / 2) * 1.1), { anchor: 'end', room: W * 0.32 }))
     row.forEach((v, j) => {
+      if (colours) {
+        // Each cell reaches under the next, so that no seam shows between them.
+        const fill = v === null ? '#f0f1f3' : colours.color(v)
+        pen.rect(left + j * cell, top, cell + (j < row.length - 1 ? 0.3 : 0), tall + (i < a.cells.length - 1 ? 0.3 : 0), fill)
+        if (printed || v === null) pen.text(show(v), left + (j + 0.5) * cell, top + tall / 2 + size * 0.35, { fill: textOn(fill), room: cell - 1 })
+        return
+      }
       const share = v === null ? 0 : (v - lo) / (hi - lo)
       pen.rect(left + j * cell, top, cell, tall, v === null ? '#f0f1f3' : '#025452', v === null ? 1 : Number((0.06 + 0.94 * share).toFixed(3)))
-      pen.text(show(v), left + (j + 0.5) * cell, top + tall / 2 + size * 0.35, { fill: share > 0.52 ? '#ffffff' : s.ink, room: cell - 1 })
+      if (printed || v === null) pen.text(show(v), left + (j + 0.5) * cell, top + tall / 2 + size * 0.35, { fill: share > 0.52 ? '#ffffff' : s.ink, room: cell - 1 })
     })
     top += tall
   })
-  pen.parts.push(`<rect x="${place(left)}" y="${place(start)}" width="${place(W - left - 1)}" height="${place(top - start)}" fill="none" stroke="${s.ink}" stroke-width="${place(s.rule)}"/>`)
-  for (const l of wrapText(a.unit + (values.length < a.cells.flat().length ? ' (— missing)' : ''), W - left, pen.type)) {
+  pen.parts.push(`<rect x="${place(left)}" y="${place(start)}" width="${place(right - left)}" height="${place(top - start)}" fill="none" stroke="${s.ink}" stroke-width="${place(s.rule)}"/>`)
+  if (bar && plan) {
+    sheet.drawBar(pen, bar, plan, { right, top: start, bottom: top })
+    top += size * 0.35 + (bar.under ? size * 0.3 : 0)
+  }
+  const gone = values.length < a.cells.flat().length
+  if (!bar || gone) for (const l of wrapText(bar ? '— missing' : a.unit + (gone ? ' (— missing)' : ''), colours ? right - left : W - left, pen.type)) {
     top += size * 1.25
-    pen.text(l, (left + W) / 2, top, { room: W - left })
+    pen.text(l, colours ? (left + right) / 2 : (left + W) / 2, top, { room: colours ? right - left : W - left })
   }
   if (s.title && a.source) top = source(pen, a.source, top)
   return top + size * 0.4
@@ -274,7 +311,10 @@ export const printed = (figure: Source): boolean =>
   (figure.kind === 'xy' && needsPrint(figure)) ||
   (figure.kind === 'box' && (!!figure.whiskers || !!figure.colors || !!figure.labelTitle || !!figure.scale || !!figure.domain ||
     figure.boxes.some((v) => v.group !== undefined || v.summary?.mean !== undefined || v.summary?.outliers))) ||
-  (figure.kind === 'panels' && figure.panels.some((q) => q.series.some((s) => s.marker || s.open)))
+  (figure.kind === 'box' && (!!figure.hatches || figure.showN === false || figure.boxes.some((v) => v.color))) ||
+  (figure.kind === 'histogram' && (!!figure.hatch || !!figure.showN)) ||
+  (figure.kind === 'matrix' && (!!figure.colorScale || figure.showValues === false || figure.decimals !== undefined)) ||
+  (figure.kind === 'panels' && (!!figure.xReverse || figure.panels.some((q) => q.yReverse || q.series.some((s) => s.marker || s.open || s.hatch))))
 
 /** The style of a figure, with the place its own options give the legend. */
 function styled(figure: PlainFigure, p: Publication): Style {
@@ -366,7 +406,7 @@ export function publicationArtwork(figure: Source, font?: ReportFont) {
 /** Problems of a validated figure at its printed size. */
 export function figureFindings(figure: Source, options: CheckOptions, font?: ReportFont): Finding[] {
   const { pen, widthMm } = compose(figure, font)
-  const sized = figure.kind === 'grid' || figure.publication?.widthMm !== undefined || figure.publication?.preset === 'journal'
+  const sized = figure.kind === 'grid' || (figure.kind === 'xy' && !!figure.options.split) || figure.publication?.widthMm !== undefined || figure.publication?.preset === 'journal'
   const height = pen.height
   const out = [...pen.found, ...pageFindings(pen.texts, pen.thin, pen.s.width, height, options, sized)]
   if (!sized) out.push({ rule: 'size', level: 'advice', message: `The figure has no printed width, and would take ${Math.round(widthMm)} mm. Choose the journal style or set a width, to check text and lines at that size.` })
@@ -377,13 +417,25 @@ export function figureFindings(figure: Source, options: CheckOptions, font?: Rep
   }
   return sortFindings(out)
 }
-function compose(figure: Source, font?: ReportFont) {
+/** A split chart is drawn as the grid it stands for. */
+function splitArt({ grid, notes }: ReturnType<typeof splitChart>, font?: ReportFont): ReturnType<typeof compose> {
+  const art = compose(grid, font)
+  // The panels are alike, so what holds for several is said once.
+  const all = art.pen.found, once = all.filter((v, i) => all.findIndex((o) => o.rule === v.rule && o.message === v.message) === i)
+  for (const v of once) if (all.filter((o) => o.rule === v.rule && o.message === v.message).length > 1) delete v.panel
+  all.splice(0, all.length, ...once)
+  for (const note of notes) art.pen.tell('advice', 'split', note)
+  return art
+}
+function compose(figure: Source, font?: ReportFont): { svg: string; width: number; height: number; widthMm: number; heightMm: number; plots: PlotArea[]; pen: Pen & { height: number } } {
   const p = figure.publication ?? {}
   const s = figure.kind === 'grid' ? styleOf(figure, p) : styled(figure, p)
   const type: Type = { size: s.size, family: s.family, font }
   let pen = new Pen(s, type)
   let height: number
   let plots: PlotArea[] = []
+  const split = figure.kind === 'xy' && figure.options.split ? splitChart(figure) : undefined
+  if (split) return splitArt(split, font)
   if (figure.kind === 'matrix') height = matrixArt(figure, p, s, pen)
   else if (figure.kind === 'radar') height = radarArt(figure, p, s, pen)
   else if (figure.kind === 'grid') ({ pen, height } = gridArt(figure, p, s, type))
