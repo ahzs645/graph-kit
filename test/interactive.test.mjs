@@ -4,6 +4,8 @@ import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { Timeline } from '../dist/interactive/Timeline.js'
 import { timelineLayout } from '../dist/interactive/timelineLayout.js'
+import { alignedScale } from '../dist/interactive/alignedScale.js'
+import { Sparkline } from '../dist/react/Sparkline.js'
 import { axisValues } from '../dist/interactive/axes.js'
 import { projectDomain, selectedRange, nearestIndex, zoomDomain, columnSpans } from '../dist/interactive/geometry.js'
 import { scatterIndex } from '../dist/interactive/scatterIndex.js'
@@ -47,7 +49,9 @@ test('class columns hatch missing hours, retain zero and preserve repeated times
   const slots = columnSpans([1, 1, 4, 5])
   assert.equal(slots[0].right, slots[1].left)
   assert.ok(slots[1].right <= slots[2].left)
-  const out = svg({ series: [{ ...a, kind: 'bar', colorFor: (v) => (v < 0 ? 'purple' : 'orange') }] })
+  const out = svg({
+    series: [{ ...a, kind: 'bar', colorFor: (v, row) => (row.a === v && v < 0 ? 'purple' : 'orange') }],
+  })
   assert.equal(out.match(/data-graphkit="missing"/g).length, 1)
   assert.match(out, /fill="purple"/)
   assert.match(out, /fill="orange"/)
@@ -113,4 +117,93 @@ test('independent left and right readings keep separate scales for lines and bar
   assert.match(svg(), /data-graphkit="right-axis"/)
   assert.doesNotMatch(svg({ series: [a] }), /data-graphkit="right-axis"/)
   assert.doesNotMatch(svg({ rows: [rows[0]], ...dual }), /NaN|Infinity/)
+})
+test('aligned scales give two axes the same number of round intervals', () => {
+  for (const [extent, n] of [
+    [[416, 1539], 4],
+    [[996.2, 1023.7], 4],
+    [[-15.9, 3.8], 4],
+    [[0, 0.6], 4],
+    [[0, 0], 2],
+    [[7, 7], 3],
+    [[-0.3, 0.2], 2],
+    [[1e6, 1e6 + 1], 5],
+  ]) {
+    const { domain, ticks } = alignedScale(extent, n)
+    assert.equal(ticks.length, n + 1)
+    assert.ok(domain[0] <= extent[0] && domain[1] >= extent[1], `${extent} is inside ${domain}`)
+    assert.ok(
+      ticks.every((t) => t === Number(t.toFixed(2))),
+      `round ticks: ${ticks}`,
+    )
+    const steps = ticks.slice(1).map((t, i) => t - ticks[i])
+    assert.ok(steps.every((s) => Math.abs(s - steps[0]) < 1e-9 && s > 0))
+  }
+  assert.deepEqual(alignedScale([0, 100], 4).ticks, [0, 25, 50, 75, 100])
+  assert.deepEqual(alignedScale([0, 0.1], 2, { minStep: 0.5 }).ticks, [0, 0.5, 1])
+  assert.throws(() => alignedScale([0, 1], 1), /two or more/)
+  assert.throws(() => alignedScale([NaN, 1]), /finite/)
+})
+test('a display chart has no tab stop or readout, and a shared cursor still marks its row', () => {
+  assert.match(svg(), /tabindex="0"/i)
+  const still = svg({ interactive: false })
+  assert.doesNotMatch(still, /tabindex|aria-description|role="tooltip"/i)
+  assert.match(still, /role="img" aria-label="Readings"/)
+  const linked = svg({ interactive: false, cursor: 3, readout: false })
+  assert.equal(linked.match(/data-graphkit="active-point"/g).length, 2)
+  assert.doesNotMatch(linked, /role="tooltip"/)
+  assert.doesNotMatch(svg({ cursor: null }), /active-point/)
+})
+test('markers outside the window are left out, and a label turns at the edge', () => {
+  const markers = [
+    { id: 'now', x: 1, label: 'Now' },
+    { id: 'end', x: 10, label: 'Now' },
+    { id: 'gone', x: 11, label: 'Later' },
+  ]
+  const out = svg({ markers })
+  assert.equal(out.match(/data-graphkit="marker"/g).length, 2)
+  assert.equal(out.match(/text-anchor="end"[^>]*>Now</g).length, 1)
+  assert.doesNotMatch(out, /Later/)
+})
+test('point series draw samples without joining them; axis ink and insets are the host’s', () => {
+  const out = svg({
+    series: [{ ...a, pointsOnly: true, opacity: 0.4 }],
+    yAxis: { color: 'teal' },
+    axisStyle: { fontSize: 22 },
+    insets: { bottom: 2 },
+  })
+  assert.doesNotMatch(out, /data-graphkit="line"/)
+  assert.equal(out.match(/data-graphkit="sample"/g).length, 3)
+  assert.match(out, /data-graphkit="y-axis" fill="teal"/)
+  assert.match(out, /opacity="0.4"/)
+  assert.match(out, /<clipPath[^>]*><rect[^>]*height="224.8"/)
+})
+test('series with their own timestamps join across each other, in a window wider than the readings', () => {
+  const rows = [
+    { x: 10, a: 1, b: null },
+    { x: 11, a: null, b: 4 },
+    { x: 14, a: 3, b: null },
+    { x: 15, a: null, b: 5 },
+  ]
+  const series = [
+    { ...a, sparse: true, curve: 'step', endPoint: true },
+    { id: 'b', color: 'blue', label: 'B', sparse: true },
+  ]
+  const out = svg({ rows, series, xDomain: [0, 20] })
+  for (const [, d] of out.matchAll(/data-graphkit="line" d="([^"]*)"/g)) assert.equal(d.match(/M/g).length, 1)
+  assert.equal(out.match(/data-graphkit="end-point"/g).length, 1)
+  assert.deepEqual(timelineLayout({ rows, series, xDomain: [0, 20] }).xDomain, [0, 20])
+  const bars = svg({ rows, series: series.map((s) => ({ ...s, kind: 'bar' })), xDomain: [0, 20] })
+  assert.doesNotMatch(bars, /data-graphkit="missing"/)
+})
+test('a sparkline keeps its line inside the picture, breaks at gaps and says nothing it was not told', () => {
+  const draw = (props) =>
+    renderToStaticMarkup(createElement(Sparkline, { width: 100, height: 20, values: [1, 5, null, 2, 3], ...props }))
+  const out = draw({ fill: true, endPoint: true, color: 'teal' })
+  assert.match(out, /aria-hidden="true"/)
+  assert.equal(out.match(/data-graphkit="line" d="([^"]*)"/)[1].match(/M/g).length, 2)
+  assert.doesNotMatch(out, /NaN/)
+  assert.match(draw({ label: 'Seven days', fill: '#fff2' }), /role="img" aria-label="Seven days".*fill="#fff2"/)
+  assert.doesNotMatch(draw({ values: [4, 4, 4] }), /NaN/)
+  assert.equal(draw({ values: [4, null] }), '')
 })

@@ -48,13 +48,15 @@ export function Axes({
   const bottom = top + height,
     right = left + width
   const size = style.fontSize ?? 11
+  // Larger type, as on a wall display, needs proportionally fewer ticks.
+  const spread = Math.max(1, size / 11)
   let edge = left - 12
   let previous: string | undefined
   const vertical = (domain: Extent, axis: ChartAxis, map: (v: number) => number, secondary = false) => {
     const anchor = secondary ? right + 6 : left - 6
     return (
-      <g data-graphkit={secondary ? 'right-axis' : 'y-axis'}>
-        {axisValues(domain, axis, Math.max(2, Math.min(6, Math.floor(height / 32)))).map((v, i) => (
+      <g data-graphkit={secondary ? 'right-axis' : 'y-axis'} fill={axis.color}>
+        {axisValues(domain, axis, Math.max(2, Math.min(6, Math.floor(height / (32 * spread))))).map((v, i) => (
           <g key={i}>
             {!secondary && (
               <line
@@ -92,8 +94,8 @@ export function Axes({
     <g fontSize={size} fontFamily={style.fontFamily ?? FONT.family} fill={style.stroke ?? 'currentColor'}>
       {vertical(yDomain, yAxis, y)}
       {rightY && rightDomain && vertical(rightDomain, rightAxis, rightY, true)}
-      <g data-graphkit="x-axis">
-        {axisValues(xDomain, xAxis, Math.max(2, Math.min(12, Math.floor(width / 80)))).map((v, i) => {
+      <g data-graphkit="x-axis" fill={xAxis.color}>
+        {axisValues(xDomain, xAxis, Math.max(2, Math.min(12, Math.floor(width / (80 * spread))))).map((v, i) => {
           const label = (xAxis.format ?? numberLabel)(v)
           const w = textWidth(label, size)
           const pos = Math.max(left + w / 2 - 4, Math.min(right - w / 2 + 4, x(v)))
@@ -105,14 +107,14 @@ export function Axes({
               {verticalGrid && (
                 <line x1={x(v)} x2={x(v)} y1={top} y2={bottom} stroke="currentColor" strokeOpacity={0.1} />
               )}
-              <text data-axis-tick="x" textAnchor="middle" y={bottom + 16} x={pos}>
+              <text data-axis-tick="x" textAnchor="middle" y={bottom + 5 + size} x={pos}>
                 {label}
               </text>
             </g>
           )
         })}
         {xAxis.label && (
-          <text x={left + width / 2} y={bottom + 36} textAnchor="middle">
+          <text x={left + width / 2} y={bottom + 14 + 2 * size} textAnchor="middle">
             {xAxis.label}
           </text>
         )}

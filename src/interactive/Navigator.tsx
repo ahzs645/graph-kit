@@ -40,7 +40,7 @@ const Preview = memo(function Preview({ width, xs, rows, series, showPoints }: P
                     y={y(0)}
                     width={w}
                     height={y(v) - y(0)}
-                    fill={item.colorFor?.(v) ?? item.color}
+                    fill={item.colorFor?.(v, rows[i]) ?? item.color}
                   />
                 )
               })}
