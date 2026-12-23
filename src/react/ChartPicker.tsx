@@ -5,8 +5,8 @@ import { renderChartSvg, svgDataUrl, type Figure } from '../report.js'
 
 /** At the journal's nearest column width, so that the first check has nothing to say about it. */
 const atWidth = (figure: Figure, widthsMm: readonly number[] = []): Figure => {
-  const now = figure.publication?.widthMm
-  if (now === undefined || !widthsMm.length) return figure
+  if (!widthsMm.length) return figure
+  const now = figure.publication?.widthMm ?? (figure.kind === 'grid' ? 180 : 83)
   const widthMm = widthsMm.reduce((a, b) => (Math.abs(b - now) < Math.abs(a - now) ? b : a))
   return { ...figure, publication: { ...figure.publication, widthMm } }
 }
