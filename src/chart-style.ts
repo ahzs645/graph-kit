@@ -3,7 +3,7 @@
 import { gridPlaces } from './print-grid.js'
 import { colourDistances } from './report-check.js'
 import { check, color, label, markerShapes, record, seriesStyle, type MarkerShape } from './report-core.js'
-import { publicationFor, publicationTarget, publicationValue, readPublication, type Publication, type PublicationTarget } from './publication.js'
+import { crossPlot, publicationFor, publicationTarget, publicationValue, readPublication, type Publication, type PublicationTarget } from './publication.js'
 import { readFigure, type Figure } from './report.js'
 import type { PlainFigure } from './analysis.js'
 import { splitColumns, splitNames } from './report-split.js'
@@ -231,7 +231,10 @@ export function styleFrom(input: Figure, name: string, { colors = true }: { colo
     }
   }
   if (colors) for (const f of figure.kind === 'grid' ? figure.panels.map((q) => q.figure) : [figure as PlainFigure]) seen(f)
-  return readStyle({ kind: 'graph-kit-style', version: 1, name, publication, ...(names.length ? { names } : {}) })
+  // A comparison that the author left on free axes says that the look does without.
+  const pairs = (figure.kind === 'grid' ? figure.panels.map((q) => ({ ...q.figure, publication: { ...p, ...q.figure.publication } })) : [figure as PlainFigure]).filter(sameQuantity)
+  const byType = pairs.length && !pairs.some((f) => f.publication?.aspect?.mode === 'equal') ? {} : { byType: { scatter: crossPlot() } }
+  return readStyle({ kind: 'graph-kit-style', version: 1, name, publication, ...byType, ...(names.length ? { names } : {}) })
 }
 
 const finished = <F extends Figure>(figure: F, publication: Publication): F => {
@@ -406,8 +409,10 @@ export interface BuiltInStyle {
 }
 const sans = 'Arial, Helvetica, sans-serif'
 const okabe = [...safePalettes[0].colors]
+/** For two methods that measure one thing. `reading` keeps it off everything else. */
+const pair: Publication = crossPlot()
 const print: StylePublication = { preset: 'journal', fontFamily: sans, fontSizePt: 8, lineWidthPt: 1, markerSizePt: 3.5, frame: 'box', ticks: 'in', minorTicks: false, grid: 'none', legend: 'auto', showTitle: false }
-const made = (name: string, note: string, publication: StylePublication, more: Partial<ChartStyle> = {}): ChartStyle => ({ kind: 'graph-kit-style', version: 1, name, note, publication, palette: okabe, ...more })
+const made = (name: string, note: string, publication: StylePublication, more: Partial<ChartStyle> = {}): ChartStyle => ({ kind: 'graph-kit-style', version: 1, name, note, publication, palette: okabe, byType: { scatter: pair }, ...more })
 /** Ready-made styles. Guidelines change, so check them again before submission. */
 export const builtInStyles: readonly BuiltInStyle[] = [
   {

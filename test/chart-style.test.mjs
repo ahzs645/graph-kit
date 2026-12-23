@@ -177,3 +177,18 @@ test('looks merge by name, with the first list in front', () => {
   assert.deepEqual(mergeNames([{ name: 'A', color: '#000000' }], [{ name: 'a ', color: '#111111' }, { name: 'B', color: '#222222' }]).map((v) => v.color), ['#000000', '#222222'])
   assert.ok(styleKeys.every((k) => k !== 'aspect' && k !== 'referenceLines' && k !== 'panelLabel'))
 })
+
+test('every ready-made style and a saved look bring equal axes and a 1:1 line to a comparison, and to nothing else', () => {
+  const lines = (f, style) => { const p = applyStyle(f, style).publication ?? {}; return [p.aspect?.mode, p.referenceLines?.map((l) => l.slope)] }
+  const other = xy([{ name: 'A', points }], { xLabel: 'OC (µg)', yLabel: 'EC (µg)' })
+  for (const { id, style } of [...builtInStyles, { id: 'saved', style: styleFrom(series, 'Mine') }]) {
+    assert.deepEqual(lines(compare, style), ['equal', [1]], id)
+    for (const f of [series, other]) assert.deepEqual(lines(f, style), [undefined, undefined], id)
+    const grid = applyStyle({ kind: 'grid', version: 1, options: { title: '' }, columns: 2, panels: [{ figure: compare }, { figure: other }] }, style)
+    assert.deepEqual(grid.panels.map((q) => q.figure.publication?.aspect?.mode), ['equal', undefined], id)
+    assert.match(renderChartSvg(grid), /^<svg/)
+    // The author's limits and data are the same afterwards.
+    assert.deepEqual([applyStyle(compare, style).options, applyStyle(compare, style).series.map((s) => s.points)], [readFigure(compare).options, compare.series.map((s) => s.points)])
+  }
+  assert.equal(styleFrom(compare, 'Free axes').byType, undefined)
+})

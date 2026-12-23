@@ -489,7 +489,7 @@ const again = openStyle(text)                   // checked, or an error that say
 ```
 
 - **`publication`** holds what suits every figure. **`byType`** has settings for one kind, named as in `publicationFields`. Only there can a style have a shape, a direction or lines for reference.
-- **Equal axes and 1:1 lines** from a style land only where both axes show one quantity: the same unit and scale, and titles that share a word, such as *Filter BC (µg)* and *Monitor BC (µg)*. They never land on dates, on two substances in one unit, or where the limits of X and Y were set apart. A shape or line that the figure has stays.
+- **Equal axes and 1:1 lines** from a style land only where both axes show one quantity: the same unit and scale, and titles that share a word, such as *Filter BC (µg)* and *Monitor BC (µg)*. They never land on dates, on two substances in one unit, or where the limits of X and Y were set apart. A shape or line that the figure has stays. All ready-made styles bring them to such a pair, and so does a saved look, unless it was taken from a comparison on free axes.
 - **`widthsMm`** lists the publisher's widths. A figure takes the narrowest one that is as wide as it was, or `publication.widthMm` when it had none. A grid or a split chart takes the widest.
 - **`names`** keep the colour of a site or a method in every kind of chart: series, groups of boxes, and the bars of a single series by category. Case, spacing and subscripts make no difference. A marker is used where the series is drawn as points.
 - **`palette`** colours the rest. `applyStyle(figure, style, { colors: 'names' })` leaves those as they are, and `'none'` leaves all colours.
