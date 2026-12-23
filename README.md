@@ -584,6 +584,19 @@ the readout and navigator in the desired zone. Columns use `kind: 'bar'`,
 a second scale. References can extend the automatic extent by explicit opt-in.
 Bands and gradients are presentation layers.
 
+For a wall display pass `interactive={false}`, which leaves out the tab stop,
+pointer handling and readout, and a larger `axisStyle.fontSize`. The ticks thin
+out and the margins grow with the type. `insets` replaces any margin; keep the
+object stable between renders. `markers` are vertical lines such as the current
+time. `pointsOnly` on a series draws samples without joining them, `opacity`
+fades a series that is context for another, and `color` on an axis ties it to
+the series it measures. Give several charts the same `cursor` and `onCursor` to
+read them together, with `readout={false}` when the page prints the values.
+
+`alignedScale(extent, intervals)` from `interactive/alignedScale` returns a
+round domain and its ticks. Use the same number of intervals for the left and
+right axis and both sets of labels stand on the same grid lines.
+
 For XY charts use `interactive/XY` (`LineBands` or `XYFrame`) with shared
 `domain`, `insets`, width and height. `interactive/Scatter` exports
 `ScatterLayer` for a high-DPI overlay with a coordinate index and original
