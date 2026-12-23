@@ -130,7 +130,7 @@ test('aligned scales give two axes the same number of round intervals', () => {
     assert.equal(ticks.length, n + 1)
     assert.ok(domain[0] <= extent[0] && domain[1] >= extent[1], `${extent} is inside ${domain}`)
     assert.ok(
-      ticks.every((t) => String(t).length < 9),
+      ticks.every((t) => t === Number(t.toFixed(2))),
       `round ticks: ${ticks}`,
     )
     const steps = ticks.slice(1).map((t, i) => t - ticks[i])
