@@ -39,7 +39,7 @@ import { rasterizeSvg } from '../report-browser.js'
 import { pageSettings, panelGrid, type PlainFigure } from '../report.js'
 import { Choice, Colour, Dash, Num, Text } from './fields.js'
 import { GridFields, panelName } from './GridFields.js'
-import { ScaleFields, SeriesLayerFields, ShadeFields } from './LayerFields.js'
+import { ColourFields, ScaleFields, SeriesLayerFields, ShadeFields } from './LayerFields.js'
 
 type Editable = { chart: XYChart; onChange: (chart: XYChart) => void }
 const styles = `
@@ -158,8 +158,8 @@ export function ChartStyleFields({ chart, onChange }: Editable) {
     const publication = chart.publication && publicationFor(options.view, chart.publication)
     const series = options.view === 'scatter' || options.view === chart.options.view ? chart.series
       : chart.series.map((s) => {
-        const { fit, ...rest } = s
-        if (options.view === 'line') return s.draw === 'points' ? s : rest
+        const { fit, density, colorValues, ...rest } = s
+        if (options.view === 'line') return s.draw === 'points' ? s : s.draw === 'both' && colorValues ? { ...rest, colorValues } : rest
         // Bars keep nothing that belongs to points and lines.
         const { draw: _d, order: _o, lineWidthPt: _w, markerSizePt: _m, labels: _l, band: _b, ...bar } = rest
         return bar
@@ -760,6 +760,7 @@ export function ChartSeriesFields({ chart, onChange, palette }: Editable & { pal
           </Fragment>
         )
       })}
+      <ColourFields chart={chart} change={onChange} />
     </Surface>
   )
 }

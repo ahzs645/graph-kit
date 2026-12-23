@@ -6,8 +6,8 @@ import type { DistributionChart } from './report-distribution.js'
 const decimal = /^[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?$/
 
 /** Parse an entire spreadsheet selection or reject it at the first invalid row. */
-function selection(input: string, bins = false) {
-  check(input.length <= 3_000_000, 'selection too large')
+function selection(input: string, bins = false, limit: number = reportLimits.points) {
+  check(input.length <= limit * 60, 'selection too large')
   const rows: number[][] = []
   let header = false
   for (const [i, line] of input.split(/\r?\n/).entries()) {
@@ -22,7 +22,7 @@ function selection(input: string, bins = false) {
     }
     check((bins || cells.length >= 2 && cells.length <= 4) && cells.every(s => decimal.test(s) && Number.isFinite(Number(s))),
       'Row ' + (i + 1) + (bins ? ' has an invalid measurement.' : ' needs two numbers. Paste X and Y columns without headings. A third column is the Y error, and four are X, Y, X error and Y error.'))
-    check(rows.length < reportLimits.points && cells.length <= reportLimits.points, 'too many measurements')
+    check(rows.length < limit && cells.length <= reportLimits.points, 'too many measurements')
     rows.push(cells.map(Number))
   }
   check(rows.every(r => bins || r.length === rows[0].length), 'every row needs the same number of columns')
@@ -35,13 +35,28 @@ function selection(input: string, bins = false) {
 export function pasteXYSeries(chart: XYChart, input: string, index: number, name = ''): XYChart {
   check(Number.isInteger(index) && index >= 0 && index <= chart.series.length, 'choose a series')
   const series = chart.series.slice()
-  const rows = selection(input)
+  const rows = selection(input, false, series[index]?.density ? reportLimits.density : reportLimits.points)
   const points = rows.map(([x, y]): Point => [x, y])
   // Errors describe the measurements they came with.
-  const { xErrors: _x, yErrors: _y, ...old } = series[index] ?? { points }
+  const { xErrors: _x, yErrors: _y, colorValues: _c, labels, ...old } = series[index] ?? { points }
   const errors: Partial<XYSeries> = rows[0].length === 2 ? {} : { yErrors: rows.map(r => r[r.length - 1]), ...(rows[0].length === 4 ? { xErrors: rows.map(r => r[2]) } : {}) }
   series[index] = { ...old, ...errors, name: name.trim() || series[index]?.name || 'Series ' + (index + 1), points }
+  const kept = labels?.filter((l) => l.point < points.length)
+  if (kept?.length) series[index].labels = kept
+  if (!errors.yErrors) delete series[index].band
   return readXYChart({ ...chart, series })
+}
+
+/** Give a series a third variable from one column. A blank line, or anything but a number such as NA, has no value. */
+export function pasteColorValues(chart: XYChart, input: string, index: number): XYChart {
+  const target = chart.series[index]
+  check(target, 'choose a series')
+  const lines = input.replace(/\r/g, '').replace(/\n$/, '').split('\n').map((v) => v.trim())
+  const values = lines.map((v) => (decimal.test(v) ? Number(v) : null))
+  if (values.length === target.points.length + 1 && values[0] === null) values.shift()
+  check(values.length === target.points.length, `got ${values.length} values for ${target.points.length} points`)
+  check(values.some((v) => v !== null), 'paste one number for each point')
+  return readXYChart({ ...chart, series: chart.series.map((s, i) => (i === index ? { ...s, density: undefined, colorValues: values } : s)) })
 }
 
 /** Replace counts on existing bins or explicitly supply contiguous [low, high, value] rows. */
@@ -93,8 +108,9 @@ export function chartCells(chart: XYChart | DistributionChart, columns: { low?: 
   const lines: (string | number)[][] = []
   if (chart.kind === 'xy') {
     const errors = errorColumns(chart)
-    lines.push(['Series', chart.options.xLabel || 'X', chart.options.yLabel || 'Y', ...errors.headers])
-    for (const s of chart.series) s.points.forEach(([x, y], i) => lines.push([s.name, chart.options.categories?.[x] ?? x, y, ...errors.cells(s, i)]))
+    const coloured = chart.series.some((s) => s.colorValues)
+    lines.push(['Series', chart.options.xLabel || 'X', chart.options.yLabel || 'Y', ...errors.headers, ...(coloured ? [chart.options.colorScale?.label || 'Colour value'] : [])])
+    for (const s of chart.series) s.points.forEach(([x, y], i) => lines.push([s.name, chart.options.categories?.[x] ?? x, y, ...errors.cells(s, i), ...(coloured ? [s.colorValues?.[i] ?? ''] : [])]))
   } else {
     const { low = 'Low', high = 'High', value = 'Value' } = columns
     const first = chart.series[0]

@@ -169,7 +169,7 @@ export function engine(s: Style, type: Type, aspect: PublicationAspect, W: numbe
     const right = inset + Math.max(over, s.marker / 2, beside + (side ? side.width + size : 0))
     const band = spot === 'top' || spot === 'bottom' ? legendRows(f.entries, pw, false, type) : undefined
     const labelled = !!(label || f.heading)
-    const above = (labelled ? size * 1.5 : 0) + (spot === 'top' ? band!.height + size * 0.35 : 0) + (labelled || spot === 'top' ? 0 : size * 0.4)
+    const above = (labelled ? size * 1.5 : 0) + (spot === 'top' ? band!.height + size * 0.35 : 0) + (labelled || spot === 'top' ? 0 : size * (f.bar?.over ? 0.75 : 0.4))
     const depth = f.x.bare ? 0 : x.turned
       ? Math.max(...x.lines.map((l, j) => (x.shown[j] ? textWidth(l[0], type) : 0)))
       : Math.max(...x.lines.map((l) => l.length)) * size * 1.15

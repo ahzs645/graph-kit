@@ -13,10 +13,11 @@ import { readXYChart, renderXYChartSvg, type XYChart } from './report-xy.js'
 
 export { markerShapes, moveSeries, seriesStyle, reportColors, reportDashes, reportLimits, renderSeriesLine } from './report-core.js'
 export type { FrameOptions, ReportFont, MarkerShape, MarkerStyle, PlotBox, Point, SeriesStyle } from './report-core.js'
-export { readXYChart, type XYChart, type ErrorBar, type XYSeries, type AxisLabel, type ChartAnnotation, type ChartShade, type PointLabel, type SeriesDraw } from './report-xy.js'
+export { readXYChart, type XYChart, type ErrorBar, type XYSeries, type AxisLabel, type ChartAnnotation, type ChartShade, type Density, type PointLabel, type SeriesDraw } from './report-xy.js'
+export { paletteColor, palettes, type ColorScale, type Palette } from './report-color.js'
 export { labelSides, seriesDraws } from './report-xy.js'
 export { distributionPoints, readDistribution, type DistributionChart, type DistributionSeries } from './report-distribution.js'
-export { pasteXYSeries, parseBinValues, chartCsv } from './report-data.js'
+export { pasteColorValues, pasteXYSeries, parseBinValues, chartCsv } from './report-data.js'
 export {
   crossPlot,
   isCrossPlot,

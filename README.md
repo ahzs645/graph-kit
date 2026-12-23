@@ -274,6 +274,32 @@ These settings work on line and scatter charts, alone or as a panel of a grid. A
 | `options.annotations` | Vertical and horizontal lines. The `label` may be empty, and `color` and `dash` are optional |
 | `publication.referenceLines` | Sloped lines |
 
+### Density and colour by value
+
+For a cloud of points that hides itself, set `density` on a series drawn as points. The plot then shows how many points lie in each cell, for up to 200,000 points. For a third variable, give the series `colorValues`, one number or null for each point. Null is drawn grey and named in the legend.
+
+```js
+series: [{ name: 'Hours', points, density: { shape: 'hex', across: 40 } }]
+series: [{ name: 'Samples', points, colorValues: [12.1, 13.4, null] }]
+options: { colorScale: { label: 'Temperature (°C)', palette: 'cividis' } }
+```
+
+`shape` is `hex` or `square`, and `across` is the number of cells in the width of the plot, 10 to 150. Cells are even in the space of the axes, so on log axes they are even in the logs. They are regular for the shape of the figure's aspect, or of its width and height. Empty cells stay white. Points outside the axes are not counted. A fitted line uses all points, not the cells.
+
+`options.colorScale` is the one scale of a chart, printed as a bar on the right:
+
+| Setting | Meaning |
+| --- | --- |
+| `label` | Title of the bar, `Count` for cells |
+| `palette` | `viridis` by default, `cividis`, `greys`, `blues`, or `rdbu` for values on both sides of a middle. All can be read with colour vision deficiency. In grey, the two sides of `rdbu` look alike |
+| `reverse` | Turn the palette round |
+| `scale` | `'log'` for even steps in the logs |
+| `min`, `max` | Ends of the scale. Values past an end take its colour, and the bar gets a point there |
+| `center` | The middle of `rdbu`. By default zero when the values lie on both sides of it, else halfway |
+| `bar: false` | Leave out the bar |
+
+`pasteColorValues(chart, text, index)` reads the values from one spreadsheet column.
+
 ### Log axes
 
 Set `options.xScale` or `options.yScale` to `'log'` on a line or scatter chart. Ticks stand at decades, with small ticks at 2 to 9 between them. Shorter ranges also label 2 and 5. Limits, listed ticks, reference lines and shaded ranges must be above zero. Equal axes need the same scale on both. Bars are refused, because they start at zero.
@@ -308,7 +334,7 @@ Give a scatter series a `fit` to draw a line through its points over their X ran
 | `show` | Any of `equation`, `ci`, `r2`, `rmse`, `n` and `method`. All by default |
 | `color`, `dash`, `lineWidthPt`, `label` | Look of the line and its band, and a legend entry of its own. By default the line takes the colour of its series and shares its entry |
 
-York needs `xErrors` and `yErrors` above zero for every point, the same on both sides, and reads them as one standard deviation with no correlation between X and Y. The numbers come from the `stats` and `regressionCI` modules. Intervals and bands are percentiles of 500 bootstrap resamples of whole points, which takes the points as independent, and they need 8 points. For daily series with month-to-month persistence they are too narrow. R² is the squared correlation, whichever line is drawn, except through the origin, where it is 1 − RSS/Σy² and marked as uncentred. RMSE is the vertical distance from the drawn line, over n. The fit uses every point of the series, also those outside the axis limits. `seriesFit(series)` returns the numbers, to quote the same values in the text.
+York needs `xErrors` and `yErrors` above zero for every point, the same on both sides, and reads them as one standard deviation with no correlation between X and Y. The numbers come from the `stats` and `regressionCI` modules. Intervals and bands are percentiles of 500 bootstrap resamples of whole points, which takes the points as independent, and they need 8 points. Above 50,000 points the line is fitted without them, because resampling takes too long. For daily series with month-to-month persistence they are too narrow. R² is the squared correlation, whichever line is drawn, except through the origin, where it is 1 − RSS/Σy² and marked as uncentred. RMSE is the vertical distance from the drawn line, over n. The fit uses every point of the series, also those outside the axis limits. `seriesFit(series)` returns the numbers, to quote the same values in the text.
 
 ### Subscripts, superscripts and italics
 

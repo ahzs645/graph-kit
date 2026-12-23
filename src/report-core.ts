@@ -26,7 +26,7 @@ export interface FrameOptions {
 
 export const reportColors = ['#2a78d6', '#eb6834', '#1baf7a', '#eda100', '#e87ba4', '#008300', '#4a3aa7', '#e34948'] as const
 export const reportDashes = ['', '6 3', '2 3', '10 3 2 3', '6 3 2 3', '1 3'] as const
-export const reportLimits = { series: 32, points: 50000, text: 200 } as const
+export const reportLimits = { series: 32, points: 50000, text: 200, density: 200000 } as const
 const hex = /^#[a-f0-9]{6}$/i
 const pattern = /^[0-9. ]{0,40}$/
 export const number = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v) && Math.abs(v) <= 1e100

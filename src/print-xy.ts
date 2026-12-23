@@ -1,8 +1,10 @@
 /** Line, scatter and bar charts for print. */
 import { fitBand, fitBandAt, fitNames, fitted, fitText, seriesFit } from './report-fit.js'
+import { colorScale } from './report-color.js'
 import { niceRange, seriesStyle, check, clippedPath, type Point } from './report-core.js'
 import { numbers, reach, scaleBack, steps, together, type Axis, type Reach, type Tick } from './print-axes.js'
-import type { Corner, Entry, Frame } from './print-layout.js'
+import { densityCells, drawCells } from './print-density.js'
+import type { ColourBar, Corner, Entry, Frame } from './print-layout.js'
 import { paper, uprights, whisker, type Box, type Pen, type Style } from './print-pen.js'
 import type { Publication } from './publication.js'
 import { textWidth } from './report-text.js'
@@ -105,6 +107,27 @@ export function xyFrame(chart: XYChart, p: Publication, s: Style, pen: Pen): Fra
     x.fixed = sorted.map((v) => ({ value: v, label: o.categories![v] }))
   } else if (bars && !x.fixed && sorted.length <= 12) x.fixed = numbers(sorted.filter((v) => v >= x.lo && v <= x.hi))
 
+  // One scale of colours for the counts of cells or the values of points.
+  const ratio = Math.max(0.2, Math.min(5, equal ? 1 : p.aspect?.mode === 'panel' ? 1 / p.aspect.ratio : p.aspect?.mode === 'units' ? (p.aspect.ratio * (y.hi - y.lo)) / (x.hi - x.lo)
+    : p.heightMm && p.widthMm ? p.heightMm / p.widthMm : o.height / o.width))
+  const clouds = new Map(visible.flatMap((v) => (v.density ? [[v, densityCells(v.points, v.density, x, y, ratio)] as const] : [])))
+  const counted = clouds.size > 0, valued = visible.filter((v) => v.colorValues)
+  let colours: ReturnType<typeof colorScale> | undefined, bar: ColourBar | undefined
+  if (counted || valued.length) {
+    const c = o.colorScale ?? {}
+    const values = counted ? [...clouds.values()].flatMap((cells) => cells.map((cell) => cell.count)) : valued.flatMap((v) => v.colorValues!.filter((n) => n !== null))
+    check(values.length, counted ? 'no measurements inside the selected range' : 'no values for the colour scale')
+    colours = colorScale(c, values, counted)
+    const { lo, hi, log, color, under, over } = colours
+    const axis: Axis = { lo, hi, title: c.label ?? (counted ? 'Count' : undefined) }
+    if (log) Object.assign(axis, { log, auto: 'decades' })
+    // Counts have no halves.
+    if (counted && hi <= 5) axis.fixed = numbers([0, 1, 2, 3, 4, 5].filter((n) => n >= lo && n <= hi))
+    if (c.bar !== false) bar = { axis, color, under, over }
+  }
+  const unvalued = '#b3b3b3'
+  const middle = colours && colours.color(colours.log ? Math.sqrt(colours.lo * colours.hi) : (colours.lo + colours.hi) / 2)
+
   const styles = visible.map((v) => {
     const { color, dash } = seriesStyle(dashOf(v, o.view), series.indexOf(v))
     return { color, dash: pen.dash(dash), draw: drawOf(v, o.view) }
@@ -163,7 +186,7 @@ export function xyFrame(chart: XYChart, p: Publication, s: Style, pen: Pen): Fra
   }
 
   return {
-    x: across, y: up, shape: 1.5, grid: { x: grid && !across.category, y: grid && !up.category },
+    x: across, y: up, bar, shape: 1.5, grid: { x: grid && !across.category, y: grid && !up.category },
     boxes: [...boxes].map(([spot, blocks]) => ({ spot, blocks })),
     entries: [
       ...visible.flatMap((v, i): Entry[] => {
@@ -171,12 +194,14 @@ export function xyFrame(chart: XYChart, p: Publication, s: Style, pen: Pen): Fra
         const fit = fits.find((f) => f.v === v)
         const dots = { shape: v.marker, open: v.open, size: v.markerSizePt }
         if (bars) return [{ label: v.name, color, dash, mark: 'bar', dots: !!v.marker, ...dots }]
+        if (v.density) return [{ label: v.name, color: middle!, mark: 'bar' }, ...(fit ? [{ label: fit.fit.label?.trim() || fitNames[fit.fit.method] + ' fit', color: fit.color, dash: fit.dash, mark: 'line' as const, width: fit.width }] : [])]
         // A fit in the look of its series shares the entry, as one line through the marker.
-        const own = fit && (fit.fit.label?.trim() || fit.fit.color || fit.dash || draw !== 'points')
-        const entry: Entry = { label: v.name, color, dash: v.fit ? '' : dash, mark: draw !== 'points' || (fit && !own) ? 'line' : 'dot', dots: draw === 'both' || !!fit, ...dots }
+        const own = fit && (fit.fit.label?.trim() || fit.fit.color || fit.dash || draw !== 'points' || v.colorValues)
+        const entry: Entry = { label: v.name, color: v.colorValues && draw === 'points' ? middle! : color, dash: v.fit ? '' : dash, mark: draw !== 'points' || (fit && !own) ? 'line' : 'dot', dots: draw === 'both' || !!fit, ...dots }
         if (v.lineWidthPt) entry.width = v.lineWidthPt
         return own ? [entry, { label: fit.fit.label?.trim() || (visible.length > 1 ? v.name + ', ' : '') + fitNames[fit.fit.method] + ' fit', color: fit.color, dash: fit.dash, mark: 'line', width: fit.width }] : [entry]
       }),
+      ...(valued.some((v) => v.colorValues!.includes(null)) ? [{ label: 'No value', color: unvalued, mark: 'dot' as const, shape: valued[0].marker, open: valued[0].open, size: valued[0].markerSizePt }] : []),
       ...shades.filter((v) => v.label?.trim()).map((v): Entry => ({ label: v.label!, color: v.color, mark: 'fill', opacity: v.opacity })),
       ...refs.entries,
     ],
@@ -192,6 +217,8 @@ export function xyFrame(chart: XYChart, p: Publication, s: Style, pen: Pen): Fra
       }
       if (bars) drawBars(b, pen)
       else {
+        // Cells cover what is behind them, so they come before every line.
+        for (const { v } of drawn) if (v.density) drawCells(pen, clouds.get(v)!, b, colours!.color)
         refs.draw(b, pen, x, y)
         const spans = fits.map((f) => {
           const xs = f.v.points.map((t) => t[0]).filter((v) => !x.log || v > 0)
@@ -204,7 +231,7 @@ export function xyFrame(chart: XYChart, p: Publication, s: Style, pen: Pen): Fra
           const band = !x.log && !y.log && !result.space ? fitBand(result, from, to) : fitBandAt(result, along(x, from, to, true))
           pen.area([...band.map(([u, low]): Point => [b.x(u), held(low)]), ...band.map(([u, , high]): Point => [b.x(u), held(high)]).reverse()], color, 0.18)
         }
-        let marks = 0
+        let marks = clouds.size
         const inside = ([u, v]: Point) => u >= b.left - 0.01 && u <= b.right + 0.01 && v >= b.top - 0.01 && v <= b.bottom + 0.01
         for (const { v, color } of drawn) if (v.band && v.yErrors) {
           const held = (n: number) => b.y(Math.max(y.lo, Math.min(y.hi, n)))
@@ -221,17 +248,24 @@ export function xyFrame(chart: XYChart, p: Publication, s: Style, pen: Pen): Fra
           shade()
         }
         for (const { v, color, dash, draw } of drawn) {
+          if (v.density) continue
           const points = v.points.map(([a, c]): Point => [b.x(a), b.y(c)])
-          const dots = (some: Point[]) => some.filter(inside).forEach(([a, c]) => { pen.dot(a, c, color, v.marker, v.open, { size: v.markerSizePt }); marks++ })
+          const tint = (j: number) => { const n = v.colorValues?.[j]; return !v.colorValues ? color : n == null ? unvalued : colours!.color(n) }
+          const dots = (from: number, to: number) => {
+            for (let j = from; j < to; j++) if (inside(points[j])) {
+              pen.dot(...points[j], tint(j), v.marker, v.open, { size: v.markerSizePt })
+              marks++
+            }
+          }
           v.points.forEach((point, j) => {
             if (!inside(points[j])) return
             // On a log axis a bar that reaches zero runs to the edge, without a cap.
             const reached = ([from, to]: [number, number], axis: Axis): [number, number] => [axis.log && from <= 0 ? axis.lo / 10 : from, to]
-            if (v.xErrors?.[j] != null) whisker(pen, b, points[j][1], reached(errorEnds(point[0], v.xErrors[j]), x), color, true)
-            if (v.yErrors?.[j] != null && !v.band) whisker(pen, b, points[j][0], reached(errorEnds(point[1], v.yErrors[j]), y), color)
+            if (v.xErrors?.[j] != null) whisker(pen, b, points[j][1], reached(errorEnds(point[0], v.xErrors[j]), x), tint(j), true)
+            if (v.yErrors?.[j] != null && !v.band) whisker(pen, b, points[j][0], reached(errorEnds(point[1], v.yErrors[j]), y), tint(j))
           })
           if (draw === 'points') {
-            dots(points)
+            dots(0, points.length)
             continue
           }
           let start = 0
@@ -242,11 +276,11 @@ export function xyFrame(chart: XYChart, p: Publication, s: Style, pen: Pen): Fra
               start = j
               continue
             }
-            if (j === start + 1) dots([points[start]])
+            if (j === start + 1) dots(start, j)
             else if (pen.path(points.slice(start, j), b, color, v.lineWidthPt ?? s.line, dash)) marks++
             start = j
           }
-          if (draw === 'both') dots(points)
+          if (draw === 'both') dots(0, points.length)
         }
         for (const { result: r, color, dash, width, from, to } of spans) {
           if (to <= from) continue

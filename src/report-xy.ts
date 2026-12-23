@@ -1,3 +1,4 @@
+import { readColorScale, type ColorScale } from './report-color.js'
 import { readMarker, labelBody, shownLength, grouped, niceRange, niceTicks, outlinedLabel, type ReportFont, check, color, escape, frameOptions, label, number, px, readStyle, record, renderSeriesLine, reportLimits, seriesStyle } from './report-core.js'
 import type { FrameOptions, MarkerStyle, Point, SeriesStyle } from './report-core.js'
 import { plainText } from './rich-text.js'
@@ -25,6 +26,12 @@ export interface PointLabel {
   text: string
   side?: (typeof labelSides)[number]
 }
+/** Counts of a cloud of points in cells, coloured by `options.colorScale`. */
+export interface Density {
+  shape?: 'hex' | 'square'
+  /** Cells in the width of the plot, 10 to 150. The default is 40. */
+  across?: number
+}
 export const seriesDraws = ['points', 'line', 'both'] as const
 /** How a series of a line or scatter chart is drawn. */
 export type SeriesDraw = (typeof seriesDraws)[number]
@@ -47,6 +54,10 @@ export interface XYSeries extends SeriesStyle, MarkerStyle {
   labels?: PointLabel[]
   /** Shade between the ends of the Y errors along the series instead of a bar at each point. */
   band?: boolean
+  /** Draw cells instead of the points. */
+  density?: Density
+  /** A third variable, one value for each point, coloured by `options.colorScale`. Null has no value. */
+  colorValues?: (number | null)[]
   /** One colour per bar, in point order. The series colour fills in for any left out. */
   colors?: string[]
 }
@@ -72,6 +83,8 @@ export interface XYChart {
     maxGap?: number
     annotations?: ChartAnnotation[]
     shades?: ChartShade[]
+    /** For series with `density` or `colorValues`. */
+    colorScale?: ColorScale
     /** Log axes are for line and scatter charts. */
     xScale?: 'log'
     yScale?: 'log'
@@ -171,16 +184,19 @@ function parseChart(input: unknown) {
   }
   readScales(raw, options)
   check(Array.isArray(data.series) && data.series.length > 0 && data.series.length <= reportLimits.series, 'invalid series count')
-  let count = 0
+  let count = 0, binned = 0
+  if (raw.colorScale !== undefined) options.colorScale = readColorScale(raw.colorScale)
   const series = data.series.map((item, i): XYSeries => {
     const s = record(item)
-    check(Array.isArray(s.points) && s.points.length > 0 && (count += s.points.length) <= reportLimits.points, 'missing or too many points')
+    check(Array.isArray(s.points) && s.points.length > 0, 'missing or too many points')
+    if (s.density === undefined) check((count += s.points.length) <= reportLimits.points, 'missing or too many points')
+    else check((binned += s.points.length) <= reportLimits.density, `cells take up to ${reportLimits.density} points`)
     const points = s.points.map((p, j): Point => {
       check(Array.isArray(p) && p.length === 2 && number(p[0]) && number(p[1]), 'invalid point ' + (j + 1) + ' in series ' + (i + 1))
       if (options.categories) check(Number.isInteger(p[0]) && p[0] >= 0 && p[0] < options.categories.length, 'invalid category index')
       return [p[0], p[1]]
     })
-    const result: XYSeries = { ...readStyle(s), ...readMarker(s), points, ...readErrors(s, points.length, options), ...readLayers(s, points.length, view) }
+    const result: XYSeries = { ...readStyle(s), ...readMarker(s), points, ...readErrors(s, points.length, options), ...readLayers(s, points.length, view), ...readColours(s, points.length, view) }
     if (s.fit !== undefined) result.fit = readFit(s.fit, result, result.draw === 'points' ? 'scatter' : result.draw ? 'line' : view)
     checkLogs(result, options)
     if (s.colors !== undefined) {
@@ -189,6 +205,7 @@ function parseChart(input: unknown) {
     }
     return result
   })
+  check(!series.some((s) => s.density) || !series.some((s) => s.colorValues), 'one chart has one colour scale. Put cells and coloured points in two panels')
   const spec: XYChart = { kind: 'xy', version: 1, series, options }
   if (data.source !== undefined) spec.source = label(data.source)
   if (data.publication !== undefined) spec.publication = readPublication(data.publication, view)
@@ -260,10 +277,37 @@ function readLayers(s: Record<string, unknown>, count: number, view: string) {
   return out
 }
 
+function readColours(s: Record<string, unknown>, count: number, view: string) {
+  const out: Pick<XYSeries, 'density' | 'colorValues'> = {}
+  if (s.density === undefined && s.colorValues === undefined) return out
+  const draw = s.draw ?? (view === 'scatter' ? 'points' : view)
+  if (s.density !== undefined) {
+    const { shape, across } = record(s.density)
+    check(draw === 'points', 'cells need a series drawn as points')
+    check(s.colorValues === undefined, 'a series is drawn as cells or as coloured points')
+    check(s.xErrors === undefined && s.yErrors === undefined, 'cells have no error bars')
+    check(shape === undefined || shape === 'hex' || shape === 'square', 'cells are hex or square')
+    out.density = {}
+    if (shape) out.density.shape = shape
+    if (across !== undefined) {
+      check(Number.isInteger(across), 'the cells across are a whole number')
+      out.density.across = within(across, 10, 150, 'the number of cells across')
+    }
+  } else {
+    check(draw === 'points' || draw === 'both', 'colours by value need a series with points')
+    check(Array.isArray(s.colorValues) && s.colorValues.length === count, 'colorValues needs one entry for each point')
+    out.colorValues = s.colorValues.map((v) => {
+      check(v === null || number(v), 'a colour value is a number or null')
+      return v as number | null
+    })
+  }
+  return out
+}
+
 /** Whether a chart holds something that only the publication renderer draws. */
 export const needsPrint = ({ series, options: o }: XYChart): boolean =>
   !!o.shades?.length || !!o.xScale || !!o.yScale || !!o.annotations?.some((a) => a.color || a.dash !== undefined || !a.label.trim()) ||
-  series.some((s) => s.marker || s.open || s.xErrors || s.yErrors || s.fit || s.draw || s.order || s.lineWidthPt || s.markerSizePt || s.labels?.length || s.band)
+  series.some((s) => s.marker || s.open || s.xErrors || s.yErrors || s.fit || s.draw || s.order || s.lineWidthPt || s.markerSizePt || s.labels?.length || s.band || s.density || s.colorValues)
 
 /** How a series is drawn when it does not say: as the view, and with points on a line that has a marker. */
 export const drawOf = (s: XYSeries, view: string): SeriesDraw => s.draw ?? (view === 'scatter' ? 'points' : s.marker ? 'both' : 'line')

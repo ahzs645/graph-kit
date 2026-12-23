@@ -45,7 +45,7 @@ export function confidence(stats: RegressionStats | null, method: Estimator | 'o
   // the blocks of each stratum, built once (a resample draws as many blocks as the stratum has, so its
   // size varies with the blocks drawn; the buffer holds the largest possible)
   const strataBlocks = [...strata.values()].map((groups) => [...groups.values()])
-  const largest = strataBlocks.reduce((sum, blocks) => sum + blocks.length * Math.max(...blocks.map((b) => b.length)), 0)
+  const largest = strataBlocks.reduce((sum, blocks) => sum + blocks.length * blocks.reduce((most, b) => Math.max(most, b.length), 0), 0)
   const buffer = new Int32Array(largest)
   for (let b = 0; b < 500; b++) {
     let size = 0

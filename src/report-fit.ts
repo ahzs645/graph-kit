@@ -34,6 +34,8 @@ export interface FitLayer {
   /** An entry of its own in the legend. A line in its own colour has one anyway. */
   label?: string
 }
+/** Points of a fit that also gets confidence intervals. */
+export const intervalLimit = 50000
 type Fitted = { points: Point[]; xErrors?: ErrorBar[]; yErrors?: ErrorBar[]; fit?: FitLayer }
 
 /** One standard deviation from an error bar, which a York fit needs to be the same on both sides. */
@@ -98,7 +100,7 @@ export interface FitResult {
   r2: number
   /** Root mean square of the vertical distances from this line, over n. */
   rmse: number
-  /** 95 % intervals of the slope and intercept from 500 bootstrap resamples of whole points. Null below 8 points. */
+  /** 95 % intervals of the slope and intercept from 500 bootstrap resamples of whole points. Null below 8 points and above 50,000. */
   ci: FitCI | null
 }
 
@@ -128,7 +130,8 @@ export function seriesFit(series: Fitted): FitResult {
     n: stats.n, slope, intercept,
     r2: origin ? origin.r2 : stats.r2,
     rmse: Math.sqrt(mean(x.map((v, i) => (y[i] - intercept - slope * v) ** 2))),
-    ci: confidence(stats, method),
+    // Resampling more points than this takes many seconds.
+    ci: x.length > intervalLimit ? null : confidence(stats, method),
     ...(space === 'linear' ? {} : { space, omitted }),
   }
   if (recent.size >= 16) recent.delete(recent.keys().next().value!)
@@ -142,8 +145,8 @@ export function fitted({ slope, intercept, space }: Pick<FitResult, 'slope' | 'i
   return space === 'log-log' || space === 'log-y' ? 10 ** value : value
 }
 /** The band at chosen X values, in the units of the axes. */
-export function fitBandAt({ ci, space }: FitResult, xs: readonly number[]): [number, number, number][] {
-  check(ci, 'a 95 % band needs 8 points or more')
+export function fitBandAt({ n, ci, space }: FitResult, xs: readonly number[]): [number, number, number][] {
+  check(ci, n > intervalLimit ? `a 95 % band is computed for up to ${intervalLimit} points` : 'a 95 % band needs 8 points or more')
   return xs.map((x) => {
     const ends = lineInterval(ci, space === 'log-log' || space === 'log-x' ? Math.log10(x) : x)
     const [low, high] = space === 'log-log' || space === 'log-y' ? ends.map((v) => 10 ** v) : ends
@@ -151,8 +154,8 @@ export function fitBandAt({ ci, space }: FitResult, xs: readonly number[]): [num
   })
 }
 /** The band between two X values, as [x, low, high]. */
-export function fitBand({ ci }: FitResult, from: number, to: number, count = 48): [number, number, number][] {
-  check(ci, 'a 95 % band needs 8 points or more')
+export function fitBand({ n, ci }: FitResult, from: number, to: number, count = 48): [number, number, number][] {
+  check(ci, n > intervalLimit ? `a 95 % band is computed for up to ${intervalLimit} points` : 'a 95 % band needs 8 points or more')
   return Array.from({ length: count + 1 }, (_, i) => {
     const x = from + ((to - from) * i) / count
     return [x, ...lineInterval(ci, x)]
@@ -173,7 +176,7 @@ export const fitNames: Record<FitMethod, string> = { ols: 'OLS', deming: 'Deming
 export function fitText(fit: FitLayer, r: FitResult): string[] {
   const show = fit.show ?? fitStatistics
   const has = (s: FitStatistic) => show.includes(s)
-  check(!fit.show?.includes('ci') || r.ci, 'a confidence interval needs 8 points or more')
+  check(!fit.show?.includes('ci') || r.ci, r.n > intervalLimit ? `a confidence interval is computed for up to ${intervalLimit} points` : 'a confidence interval needs 8 points or more')
   const through = fit.method === 'origin'
   // Both ends of an interval carry the decimals of the larger one.
   const range = ([a, b]: [number, number]) => {
