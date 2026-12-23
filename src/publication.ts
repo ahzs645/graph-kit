@@ -149,7 +149,7 @@ export const publicationFields: readonly PublicationField[] = [
     appliesTo: continuous, default: both(null), help: 'y = slope × x + intercept. A slope of 1 is the 1:1 line.',
   },
   {
-    key: 'fontSizePt', label: 'Text size', group: 'style', control: 'number', unit: 'pt', min: 4, max: 24, step: 0.5,
+    key: 'fontSizePt', label: 'Text size', group: 'style', control: 'number', unit: 'pt', min: 4, max: 72, step: 0.5,
     appliesTo: every, default: { screen: null, journal: 8 }, help: 'All text, at the printed width.',
   },
   {
@@ -162,7 +162,7 @@ export const publicationFields: readonly PublicationField[] = [
     help: 'Data lines. The frame and ticks are drawn at 0.6 of it, and never thinner than 0.5 pt.',
   },
   {
-    key: 'markerSizePt', label: 'Marker size', group: 'style', control: 'number', unit: 'pt', min: 1, max: 20, step: 0.5,
+    key: 'markerSizePt', label: 'Marker size', group: 'style', control: 'number', unit: 'pt', min: 1, max: 40, step: 0.5,
     appliesTo: [...continuous, 'radar', 'grid'], default: { screen: 4.5, journal: 3.5 }, help: 'Marker diameter.',
   },
   {

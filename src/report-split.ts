@@ -131,7 +131,7 @@ const splits = (s: XYSeries, { by }: Split, o: XYChart['options']) => by === 'se
 export const plural = (n: number, one: string, many = one + 's') => `${n} ${n === 1 ? one : many}`
 /** Readings behind some points: the points themselves, or the counts they carry. */
 export const readingsOf = (s: Pick<XYSeries, 'points' | 'counts'>, at: readonly number[]) => (s.counts ? at.reduce((n, i) => n + (s.counts![i] ?? 0), 0) : at.length)
-export const nText = (counts: readonly (number | string)[]) => `n\u00a0=\u00a0${counts.join(', ')}`
+export const nText = (counts: readonly (number | string)[]) => `n\u00a0=\u00a0${counts.join(counts.length > 3 ? ', ' : ',\u00a0')}`
 
 /** The same data as a panel grid, whose panels can be edited one by one. `notes` say what a panel had to leave out. */
 export function splitChart(chart: XYChart): { grid: Grid; notes: string[] } {
@@ -149,6 +149,8 @@ export function splitChart(chart: XYChart): { grid: Grid; notes: string[] } {
   const p = chart.publication ?? {}
   const page: Publication = {}, own: Publication = {}
   for (const [key, value] of Object.entries(p)) Object.assign((pageSettings as readonly string[]).includes(key) || key === 'heightMm' || key === 'panelLabel' ? page : own, { [key]: value })
+  // The legend of the figure draws its marks in the sizes of the panels.
+  for (const key of ['lineWidthPt', 'markerSizePt'] as const) if (p[key] !== undefined) page[key] = p[key]
   const wanted = p.legend ?? (o.legend === 'none' ? 'none' : p.preset === 'journal' ? 'auto' : o.legend)
   delete own.legend
   // The names of the series are the headings of their panels.
