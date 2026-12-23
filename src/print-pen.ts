@@ -134,6 +134,33 @@ export class Pen {
     this.text(value, l, y, { anchor: 'start', room })
     for (let i = 0; i <= 8; i++) this.busy.push([l + (w * i) / 8, y - size * 0.4])
   }
+  /** Text beside points. Each takes the side with the fewest marks in its way, or the side it asks for. */
+  labels(items: { x: number; y: number; text: string; side?: string; size?: number }[], box: Box) {
+    const { size } = this.s
+    const placed: { x: number; y: number; w: number; h: number }[] = []
+    const spots = items.map((item) => {
+      const w = textWidth(item.text, this.type), h = size * 0.95, away = (item.size ?? this.s.marker) / 2 + size * 0.3
+      const at = (dx: number, dy: number) => {
+        const off = dx && dy ? away * 0.5 : away
+        return { x: item.x + (dx > 0 ? off : dx < 0 ? -off - w : -w / 2), y: item.y + (dy > 0 ? off : dy < 0 ? -off - h : -h / 2), w, h }
+      }
+      const sides: Record<string, [number, number]> = { right: [1, 0], left: [-1, 0], above: [0, -1], below: [0, 1] }
+      const options = item.side ? [at(...sides[item.side])] : [at(1, 0), at(-1, 0), at(0, -1), at(0, 1), at(0.7, -0.7), at(-0.7, -0.7), at(0.7, 0.7), at(-0.7, 0.7)]
+      const cost = (a: { x: number; y: number }) => {
+        const out = a.x < box.left + 1 || a.x + w > box.right - 1 || a.y < box.top + 1 || a.y + h > box.bottom - 1 ? 1e6 : 0
+        const over = placed.filter((c) => a.x < c.x + c.w + 1 && c.x < a.x + w + 1 && a.y < c.y + c.h && c.y < a.y + h).length
+        return out + over * 1e4 + this.busy.filter(([u, v]) => u > a.x - 1 && u < a.x + w + 1 && v > a.y && v < a.y + h && Math.hypot(u - item.x, v - item.y) > 0.5).length
+      }
+      const best = options.map((a) => ({ a, cost: cost(a) })).reduce((m, o) => (o.cost < m.cost ? o : m))
+      placed.push(best.a)
+      return { ...best, text: item.text }
+    })
+    for (const { a, cost, text } of spots) {
+      if (cost) this.rect(a.x - size * 0.1, a.y, a.w + size * 0.2, a.h, paper, 0.8)
+      this.text(text, a.x, a.y + size * 0.8, { anchor: 'start' })
+      for (let i = 0; i <= 6; i++) this.busy.push([a.x + (a.w * i) / 6, a.y + a.h / 2])
+    }
+  }
   dash = (pattern: string) => pattern.trim().split(/\s+/).filter(Boolean).map((n) => place(Number(n) * this.s.line * 0.7)).join(' ')
   private along(points: Point[]) {
     const step = this.s.size / 2
@@ -146,12 +173,12 @@ export class Pen {
 }
 
 /** Labelled lines from the foot of the plot to its top. */
-export function uprights(pen: Pen, b: Box, marks: readonly { value: number; label: string }[]) {
+export function uprights(pen: Pen, b: Box, marks: readonly { value: number; label: string; color?: string; dash?: string }[]) {
   const { size, ink } = pen.s
   for (const m of [...marks].sort((p, q) => p.value - q.value)) {
     const x = b.x(m.value)
     if (x < b.left - 0.01 || x > b.right + 0.01) continue
-    pen.path([[x, b.top], [x, b.bottom]], b, ink, pen.s.rule, pen.dash('4 3'))
+    pen.path([[x, b.top], [x, b.bottom]], b, m.color ?? ink, pen.s.rule, pen.dash(m.dash ?? '4 3'))
     if (!m.label.trim()) continue
     const late = x > (b.left + b.right) / 2
     pen.note(m.label, late ? x - size * 0.4 : x + size * 0.4, b.top + size * 1.5, b, late ? 'end' : 'start')

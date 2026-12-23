@@ -1,12 +1,12 @@
 /** Line, scatter and bar charts for print. */
-import { fitBand, fitText, seriesFit } from './report-fit.js'
+import { fitBand, fitNames, fitText, seriesFit } from './report-fit.js'
 import { niceRange, seriesStyle, check, clippedPath, type Point } from './report-core.js'
 import { numbers, reach, steps, together, type Axis, type Reach, type Tick } from './print-axes.js'
 import type { Corner, Entry, Frame } from './print-layout.js'
 import { paper, uprights, whisker, type Box, type Pen, type Style } from './print-pen.js'
 import type { Publication } from './publication.js'
 import { textWidth } from './report-text.js'
-import { errorEnds, ranges, type XYChart } from './report-xy.js'
+import { dashOf, drawOf, errorEnds, ranges, type XYChart } from './report-xy.js'
 
 export function referenceLines(p: Publication, s: Style, pen: Pen) {
   const lines = (p.referenceLines ?? []).map((r) => ({ ...r, intercept: r.intercept ?? 0, color: r.color ?? s.ink, dash: pen.dash(r.dash ?? '4 3') }))
@@ -83,10 +83,12 @@ export function xyFrame(chart: XYChart, p: Publication, s: Style, pen: Pen): Fra
   } else if (bars && !x.fixed && sorted.length <= 12) x.fixed = numbers(sorted.filter((v) => v >= x.lo && v <= x.hi))
 
   const styles = visible.map((v) => {
-    const { color, dash } = seriesStyle(v, series.indexOf(v))
-    return { color, dash: pen.dash(dash) }
+    const { color, dash } = seriesStyle(dashOf(v, o.view), series.indexOf(v))
+    return { color, dash: pen.dash(dash), draw: drawOf(v, o.view) }
   })
-  const fits = visible.flatMap((v, i) => (v.fit ? [{ v, fit: v.fit, color: styles[i].color, result: seriesFit(v) }] : []))
+  // Series of one draw order stay as they are listed.
+  const drawn = visible.map((v, i) => ({ v, ...styles[i] })).sort((a, c) => (a.v.order ?? 0) - (c.v.order ?? 0))
+  const fits = visible.flatMap((v, i) => (v.fit ? [{ v, fit: v.fit, color: v.fit.color ?? styles[i].color, dash: pen.dash(v.fit.dash ?? ''), width: v.fit.lineWidthPt ?? s.line, result: seriesFit(v) }] : []))
   // Fits that share a corner share a box, each under the name of its series.
   const boxes = new Map<Corner | 'auto', string[][]>()
   for (const { v, fit, result } of fits) {
@@ -96,6 +98,7 @@ export function xyFrame(chart: XYChart, p: Publication, s: Style, pen: Pen): Fra
     boxes.set(spot, [...(boxes.get(spot) ?? []), fits.length > 1 ? [v.name, ...text] : text])
   }
   const refs = referenceLines(p, s, pen)
+  const shades = (o.shades ?? []).map((v) => ({ ...v, color: v.color ?? '#9aa0a6', opacity: v.opacity ?? 0.25 }))
   const across = flip ? y : x, up = flip ? x : y
   const grid = p.grid ? p.grid === 'major' : p.preset !== 'journal' && !!o.grid
 
@@ -140,10 +143,30 @@ export function xyFrame(chart: XYChart, p: Publication, s: Style, pen: Pen): Fra
     x: across, y: up, shape: 1.5, grid: { x: grid && !across.category, y: grid && !up.category },
     boxes: [...boxes].map(([spot, blocks]) => ({ spot, blocks })),
     entries: [
-      ...visible.map((v, i): Entry => ({ label: v.name, color: styles[i].color, dash: v.fit ? '' : styles[i].dash, mark: bars ? 'bar' : o.view === 'line' || v.fit ? 'line' : 'dot', dots: !!v.marker || !!v.fit, shape: v.marker, open: v.open })),
+      ...visible.flatMap((v, i): Entry[] => {
+        const { draw, color, dash } = styles[i]
+        const fit = fits.find((f) => f.v === v)
+        const dots = { shape: v.marker, open: v.open, size: v.markerSizePt }
+        if (bars) return [{ label: v.name, color, dash, mark: 'bar', dots: !!v.marker, ...dots }]
+        // A fit in the look of its series shares the entry, as one line through the marker.
+        const own = fit && (fit.fit.label?.trim() || fit.fit.color || fit.dash || draw !== 'points')
+        const entry: Entry = { label: v.name, color, dash: v.fit ? '' : dash, mark: draw !== 'points' || (fit && !own) ? 'line' : 'dot', dots: draw === 'both' || !!fit, ...dots }
+        if (v.lineWidthPt) entry.width = v.lineWidthPt
+        return own ? [entry, { label: fit.fit.label?.trim() || (visible.length > 1 ? v.name + ', ' : '') + fitNames[fit.fit.method] + ' fit', color: fit.color, dash: fit.dash, mark: 'line', width: fit.width }] : [entry]
+      }),
+      ...shades.filter((v) => v.label?.trim()).map((v): Entry => ({ label: v.label!, color: v.color, mark: 'fill', opacity: v.opacity })),
       ...refs.entries,
     ],
     paint(b, pen) {
+      for (const v of shades) {
+        const upright = (v.axis === 'x') !== flip
+        const axis = v.axis === 'x' ? x : y, at = upright ? b.x : b.y
+        const from = Math.max(axis.lo, v.from ?? axis.lo), to = Math.min(axis.hi, v.to ?? axis.hi)
+        if (to <= from) continue
+        const [near, far] = [at(from), at(to)].sort((m, n) => m - n)
+        if (upright) pen.rect(near, b.top, far - near, b.bottom - b.top, v.color, v.opacity)
+        else pen.rect(b.left, near, b.right - b.left, far - near, v.color, v.opacity)
+      }
       if (bars) drawBars(b, pen)
       else {
         refs.draw(b, pen, x)
@@ -160,27 +183,43 @@ export function xyFrame(chart: XYChart, p: Publication, s: Style, pen: Pen): Fra
         }
         let marks = 0
         const inside = ([u, v]: Point) => u >= b.left - 0.01 && u <= b.right + 0.01 && v >= b.top - 0.01 && v <= b.bottom + 0.01
-        visible.forEach((v, i) => {
+        for (const { v, color } of drawn) if (v.band && v.yErrors) {
+          const held = (n: number) => b.y(Math.max(y.lo, Math.min(y.hi, n)))
+          let run: { at: number; ends: [number, number] }[] = []
+          const shade = () => {
+            if (run.length > 1) pen.area([...run.map((t): Point => [t.at, held(t.ends[0])]), ...run.map((t): Point => [t.at, held(t.ends[1])]).reverse()], color, 0.2)
+            run = []
+          }
+          v.points.forEach(([u, w], j) => {
+            const error = v.yErrors![j]
+            if (error == null || u < x.lo || u > x.hi) shade()
+            else run.push({ at: b.x(u), ends: errorEnds(w, error) })
+          })
+          shade()
+        }
+        for (const { v, color, dash, draw } of drawn) {
           const points = v.points.map(([a, c]): Point => [b.x(a), b.y(c)])
-          const { color, dash } = styles[i]
-          const dots = (some: Point[]) => some.filter(inside).forEach(([a, c]) => { pen.dot(a, c, color, v.marker, v.open); marks++ })
+          const dots = (some: Point[]) => some.filter(inside).forEach(([a, c]) => { pen.dot(a, c, color, v.marker, v.open, { size: v.markerSizePt }); marks++ })
           v.points.forEach((point, j) => {
             if (!inside(points[j])) return
             if (v.xErrors?.[j] != null) whisker(pen, b, points[j][1], errorEnds(point[0], v.xErrors[j]), color, true)
-            if (v.yErrors?.[j] != null) whisker(pen, b, points[j][0], errorEnds(point[1], v.yErrors[j]), color)
+            if (v.yErrors?.[j] != null && !v.band) whisker(pen, b, points[j][0], errorEnds(point[1], v.yErrors[j]), color)
           })
-          if (o.view === 'scatter') return dots(points)
+          if (draw === 'points') {
+            dots(points)
+            continue
+          }
           let start = 0
           for (let j = 1; j <= points.length; j++) {
             if (j < points.length && (!o.maxGap || Math.abs(v.points[j][0] - v.points[j - 1][0]) <= o.maxGap)) continue
             if (j === start + 1) dots([points[start]])
-            else if (pen.path(points.slice(start, j), b, color, s.line, dash)) marks++
+            else if (pen.path(points.slice(start, j), b, color, v.lineWidthPt ?? s.line, dash)) marks++
             start = j
           }
-          if (v.marker) dots(points)
-        })
-        for (const { result: r, color, from, to } of spans)
-          if (to > from) pen.path([from, to].map((v): Point => [b.x(v), b.y(r.slope * v + r.intercept)]), b, color)
+          if (draw === 'both') dots(points)
+        }
+        for (const { result: r, color, dash, width, from, to } of spans)
+          if (to > from) pen.path([from, to].map((v): Point => [b.x(v), b.y(r.slope * v + r.intercept)]), b, color, width, dash)
         check(marks, 'no measurements inside the selected range')
       }
       const notes = o.annotations ?? []
@@ -189,9 +228,14 @@ export function xyFrame(chart: XYChart, p: Publication, s: Style, pen: Pen): Fra
         if ((n.axis === 'x') !== flip) continue
         const at = b.y(n.value)
         if (at < b.top - 0.01 || at > b.bottom + 0.01) continue
-        pen.path([[b.left, at], [b.right, at]], b, s.ink, s.rule, pen.dash('4 3'))
+        pen.path([[b.left, at], [b.right, at]], b, n.color ?? s.ink, s.rule, pen.dash(n.dash ?? '4 3'))
         if (n.label.trim()) pen.note(n.label, b.right - s.size * 0.6, at - s.size * 0.45 < b.top + s.size ? at + s.size * 1.1 : at - s.size * 0.45, b, 'end')
       }
+      const named = visible.flatMap((v) => (v.labels ?? []).flatMap(({ point, text, side }) => {
+        const [u, w] = v.points[point], [px, py] = [b.x(u), b.y(w)]
+        return text.trim() && px >= b.left && px <= b.right && py >= b.top && py <= b.bottom ? [{ x: px, y: py, text, side, size: v.markerSizePt }] : []
+      }))
+      if (named.length) pen.labels(named, b)
     },
   }
 }

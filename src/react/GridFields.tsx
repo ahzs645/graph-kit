@@ -130,7 +130,7 @@ export function GridFields({ grid, change, open, fields }: {
           {button('Remove panel', () => set({ panels: panels.filter((_, i) => i !== at) }), panels.length === 1)}
         </div>
         {!full && open(add)}
-        <div key={at} style={{ borderLeft: '3px solid color-mix(in srgb,currentColor 25%,transparent)', paddingLeft: '.7rem' }}>
+        <div key={at} style={{ borderLeft: '3px solid color-mix(in srgb,currentColor 25%,transparent)', paddingLeft: '.7rem', marginTop: '.8rem' }}>
           {fields(panel.figure, (figure) => edit(at, { figure }))}
         </div>
       </fieldset>

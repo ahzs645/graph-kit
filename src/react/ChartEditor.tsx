@@ -1,4 +1,4 @@
-import { useMemo, useState, type ReactNode } from 'react'
+import { Fragment, useMemo, useState, type ReactNode } from 'react'
 import { categorySheet, chartTable, openFigure, openXYChart, pasteMeasurements } from '../editor.js'
 import {
   analysisCsv,
@@ -26,15 +26,19 @@ import {
   publicationFieldsFor,
   publicationFor,
   publicationTarget,
+  publicationValue,
   type Publication,
   type PublicationAspect,
   type PublicationField,
   type ReferenceLine,
 } from '../report.js'
+import { dashOf, drawOf } from '../report-xy.js'
 import { printPages, type WritePdf, type FigurePage } from '../print.js'
 import { rasterizeSvg } from '../report-browser.js'
 import { pageSettings, panelGrid, type PlainFigure } from '../report.js'
+import { Colour, Dash, Num, Text } from './fields.js'
 import { GridFields, panelName } from './GridFields.js'
+import { SeriesLayerFields, ShadeFields } from './LayerFields.js'
 
 type Editable = { chart: XYChart; onChange: (chart: XYChart) => void }
 const styles = `
@@ -151,7 +155,14 @@ export function ChartStyleFields({ chart, onChange }: Editable) {
     for (const key of Object.keys(options) as (keyof Options)[]) if (options[key] === undefined) delete options[key]
     // A setting such as equal axes does not survive a change to bars.
     const publication = chart.publication && publicationFor(options.view, chart.publication)
-    const series = options.view === 'scatter' ? chart.series : chart.series.map(({ fit: _, ...s }) => s)
+    const series = options.view === 'scatter' || options.view === chart.options.view ? chart.series
+      : chart.series.map((s) => {
+        const { fit, ...rest } = s
+        if (options.view === 'line') return s.draw === 'points' ? s : rest
+        // Bars keep nothing that belongs to points and lines.
+        const { draw: _d, order: _o, lineWidthPt: _w, markerSizePt: _m, labels: _l, band: _b, ...bar } = rest
+        return bar
+      })
     onChange({ ...chart, series, options, ...(publication ? { publication } : {}) })
   }
   const numeric = (key: keyof Options, name: string, min?: number, max?: number) => (
@@ -353,6 +364,8 @@ export function ChartStyleFields({ chart, onChange }: Editable) {
                 }
               />
             </label>
+            <Dash value={a.dash} usual="4 3" set={(dash) => change({ annotations: o.annotations?.map((v, j) => (j === i ? { ...v, dash } : v)) })} />
+            <Colour name="Line colour" value={a.color} usual={o.axisColor ?? '#000000'} set={(color) => change({ annotations: o.annotations?.map((v, j) => (j === i ? { ...v, color } : v)) })} />
             <Button action={() => change({ annotations: o.annotations?.filter((_, j) => j !== i) })}>
               Remove line
             </Button>
@@ -366,6 +379,7 @@ export function ChartStyleFields({ chart, onChange }: Editable) {
         >
           Add reference line
         </Button>
+        <ShadeFields options={o} change={change} />
       </details>
       <details>
         <summary>Size and typography</summary>
@@ -411,11 +425,11 @@ export function ChartStyleFields({ chart, onChange }: Editable) {
 }
 
 /** Controls for a figure's printed form, for use beside a host's own chart fields. They come from publicationFields. */
-export function PublicationFields<F extends Figure>({ chart, onChange, panel }: {
+export function PublicationFields<F extends Figure>({ chart, onChange, page: panel }: {
   chart: F
   onChange: (chart: F) => void
-  /** The figure is a panel of a grid, which has the settings of the page. */
-  panel?: boolean
+  /** Settings of the grid this figure is a panel of. The page's own are left out here and the others are the defaults. */
+  page?: Publication
 }) {
   const target = publicationTarget(chart)
   const p: Publication = chart.publication ?? {}
@@ -443,7 +457,7 @@ export function PublicationFields<F extends Figure>({ chart, onChange, panel }: 
   function control(f: PublicationField) {
     const value = p[f.key]
     const patch = (v: unknown) => set({ ...p, [f.key]: v })
-    const own = f.default[preset]
+    const own = panel ? (publicationValue(panel, f.key) as string | number | boolean | null) : f.default[preset]
     const name = f.label + (f.unit ? ` (${f.unit})` : '')
     if (f.control === 'number')
       return (
@@ -550,7 +564,7 @@ export function PublicationFields<F extends Figure>({ chart, onChange, panel }: 
             Clear
           </Button>
         </div>
-        {groups.map(([group, title]) => (
+        {groups.filter(([group]) => fields.some((f) => f.group === group && f.control !== 'lines')).map(([group, title]) => (
           <fieldset key={group} style={{ minWidth: 0, border: 0, padding: 0, margin: 0 }}>
             <legend>{title}</legend>
             <div className="gk-row">{fields.filter((f) => f.group === group).map(control)}</div>
@@ -623,7 +637,8 @@ function MarkerFields({ value, edit, none }: { value: MarkerStyle; edit: (v: Mar
 const fitNames: Record<FitLayer['method'], string> = {
   ols: 'Least squares (OLS)', deming: 'Deming', york: 'York, from the error bars', origin: 'OLS through the origin',
 }
-function FitFields({ fit, edit }: { fit?: FitLayer; edit: (fit?: FitLayer) => void }) {
+function FitFields({ fit, edit, color }: { fit?: FitLayer; edit: (fit?: FitLayer) => void; color: string }) {
+  const set = (patch: Partial<FitLayer>) => edit(Object.fromEntries(Object.entries({ ...fit!, ...patch }).filter(([, v]) => v !== undefined)) as unknown as FitLayer)
   return (
     <>
       <label>
@@ -668,6 +683,10 @@ function FitFields({ fit, edit }: { fit?: FitLayer; edit: (fit?: FitLayer) => vo
               <input type="checkbox" checked={!!fit.band} onChange={(e) => edit({ ...fit, band: e.target.checked || undefined })} /> 95 % band
             </span>
           </label>
+          <Colour name="Fit colour" value={fit.color} usual={color} set={(c) => set({ color: c })} />
+          <Dash name="Fit line style" value={fit.dash} usual="" set={(dash) => set({ dash: dash || undefined })} />
+          <Num name="Fit width (pt)" value={fit.lineWidthPt} set={(lineWidthPt) => set({ lineWidthPt })} min={0.25} max={6} step={0.25} />
+          <Text name="Fit in the legend" value={fit.label} set={(label) => set({ label })} placeholder="With its series" />
         </>
       )}
     </>
@@ -676,12 +695,12 @@ function FitFields({ fit, edit }: { fit?: FitLayer; edit: (fit?: FitLayer) => vo
 
 export function ChartSeriesFields({ chart, onChange, palette }: Editable & { palette?: readonly string[] }) {
   const set = (series: XYSeries[]) => onChange({ ...chart, series })
-  const style = (s: XYSeries, i: number) => seriesStyle({ ...s, color: s.color ?? palette?.[i % palette.length] }, i)
+  const style = (s: XYSeries, i: number) => seriesStyle({ ...dashOf(s, chart.options.view), color: s.color ?? palette?.[i % palette.length] }, i)
   return (
     <Surface>
       {!chart.series.length && <p>Paste a series in Data to get started.</p>}
       {chart.series.map((s, i) => {
-        const patch = (p: Partial<XYSeries>) => set(chart.series.map((v, j) => (j === i ? { ...v, ...p } : v)))
+        const patch = (p: Partial<XYSeries>) => set(chart.series.map((v, j) => (j === i ? (Object.fromEntries(Object.entries({ ...v, ...p }).filter(([, u]) => u !== undefined)) as unknown as XYSeries) : v)))
         const move = (to: number) =>
           set(
             moveSeries(
@@ -691,7 +710,8 @@ export function ChartSeriesFields({ chart, onChange, palette }: Editable & { pal
             ),
           )
         return (
-          <div className="gk-row" key={i}>
+          <Fragment key={i}>
+          <div className="gk-row">
             <label>
               Series {i + 1}
               <input maxLength={200} value={s.name} onChange={(e) => patch({ name: e.target.value })} />
@@ -700,7 +720,7 @@ export function ChartSeriesFields({ chart, onChange, palette }: Editable & { pal
               Colour
               <input type="color" value={style(s, i).color} onChange={(e) => patch({ color: e.target.value, colors: undefined })} />
             </label>
-            {chart.options.view === 'line' && (
+            {chart.options.view !== 'bar' && drawOf(s, chart.options.view) !== 'points' && (
               <label>
                 Line style
                 <select value={style(s, i).dash} onChange={(e) => patch({ dash: e.target.value })}>
@@ -713,9 +733,9 @@ export function ChartSeriesFields({ chart, onChange, palette }: Editable & { pal
               </label>
             )}
             {chart.options.view !== 'bar' && (
-              <MarkerFields value={s} edit={patch} none={chart.options.view === 'line'} />
+              <MarkerFields value={s} edit={patch} none={chart.options.view === 'line' && !s.draw} />
             )}
-            {chart.options.view === 'scatter' && <FitFields fit={s.fit} edit={(fit) => patch({ fit })} />}
+            {(s.draw ?? (chart.options.view === 'scatter' && 'points')) === 'points' && <FitFields fit={s.fit} edit={(fit) => patch({ fit })} color={style(s, i).color} />}
             <Button action={() => patch({ color: undefined, colors: undefined, dash: undefined, marker: undefined, open: undefined })}>Default</Button>
             <Button action={() => patch({ hidden: s.hidden ? undefined : true })}>{s.hidden ? 'Show' : 'Hide'}</Button>
             <Button disabled={i === 0} action={() => move(i - 1)}>
@@ -726,6 +746,8 @@ export function ChartSeriesFields({ chart, onChange, palette }: Editable & { pal
             </Button>
             <Button action={() => set(chart.series.filter((_, j) => j !== i))}>Remove</Button>
           </div>
+          {chart.options.view !== 'bar' && <SeriesLayerFields series={s} view={chart.options.view} edit={patch} />}
+          </Fragment>
         )
       })}
     </Surface>
@@ -966,16 +988,16 @@ export function ChartEditor({
 }
 
 /** Every field of a figure, as the editor shows them. A panel of a grid leaves the settings of the page to the grid. */
-export function FigureFields({ figure, change, palette, panel, open }: {
+export function FigureFields({ figure, change, palette, page, open }: {
   figure: Figure
   change: (figure: Figure) => void
   palette?: readonly string[]
-  panel?: boolean
+  page?: Publication
   open?: boolean
 }) {
   return (
     <>
-      <details open={open || (panel && figure.kind === 'xy' && !figure.series.length)}>
+      <details open={open || (page && figure.kind === 'xy' && !figure.series.length)}>
         <summary>Data and chart files</summary>
         {figure.kind === 'xy' ? (
           <Measurements chart={figure} onChange={change} onFigure={change} />
@@ -994,7 +1016,7 @@ export function FigureFields({ figure, change, palette, panel, open }: {
       ) : (
         <AnalysisFields figure={figure} change={change} palette={palette} />
       )}
-      <PublicationFields chart={figure} onChange={change} panel={panel} />
+      <PublicationFields chart={figure} onChange={change} page={page} />
     </>
   )
 }
@@ -1019,7 +1041,7 @@ export function AnalysisFields({ figure: f, change, palette }: { figure: Exclude
           grid={f}
           change={change}
           open={(add) => <OpenChart title="Add a panel from chart JSON" onChange={add} onFigure={(v) => add(v as PlainFigure)} />}
-          fields={(figure, edit) => <FigureFields panel figure={figure} change={(v) => edit(v as PlainFigure)} palette={palette} />}
+          fields={(figure, edit) => <FigureFields page={f.publication ?? {}} figure={figure} change={(v) => edit(v as PlainFigure)} palette={palette} />}
         />
       )}
       {'unit' in f && input('Units', f.unit, (unit) => change({ ...f, unit }))}

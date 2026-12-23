@@ -12,6 +12,7 @@ import { isPublication, pageSettings, publicationTarget, type Publication } from
 import { check, escape, niceRange, type Point, type ReportFont } from './report-core.js'
 import { project, type DistributionChart } from './report-distribution.js'
 import { textWidth, wrapText, type Type } from './report-text.js'
+import { needsPrint } from './report-xy.js'
 import { plainText } from './rich-text.js'
 
 function distributionFrame(chart: DistributionChart, p: Publication, s: Style, pen: Pen): Frame {
@@ -301,7 +302,7 @@ function radarArt(a: Radar, p: Publication, s: Style, pen: Pen) {
 /** Whether this renderer draws a figure: it has settings for print, or marks that only this renderer has. */
 export const printed = (figure: Source): boolean =>
   isPublication(figure.publication) || figure.kind === 'grid' ||
-  (figure.kind === 'xy' && figure.series.some((s) => s.marker || s.open || s.xErrors || s.yErrors || s.fit)) ||
+  (figure.kind === 'xy' && needsPrint(figure)) ||
   (figure.kind === 'panels' && figure.panels.some((q) => q.series.some((s) => s.marker || s.open)))
 
 /** The style of a figure, with the place its own options give the legend. */

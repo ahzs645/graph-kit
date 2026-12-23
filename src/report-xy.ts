@@ -5,7 +5,29 @@ import { readFit, type FitLayer } from './report-fit.js'
 import { readPublication, type Publication } from './publication.js'
 
 export type AxisLabel = { value: number; label: string }
-export type ChartAnnotation = AxisLabel & { axis: 'x' | 'y' }
+/** A line across the plot at one value. The label may be empty. */
+export type ChartAnnotation = AxisLabel & { axis: 'x' | 'y'; color?: string; dash?: string }
+/** A range of one axis, shaded behind the data. Without one end it reaches the edge of the plot. */
+export interface ChartShade {
+  axis: 'x' | 'y'
+  from?: number
+  to?: number
+  color?: string
+  /** 0.05 to 1. The default is 0.25. */
+  opacity?: number
+  /** An entry in the legend. */
+  label?: string
+}
+export const labelSides = ['right', 'left', 'above', 'below'] as const
+/** Text beside one point, by its place in `points`, from 0. Without a side it takes one that is free. */
+export interface PointLabel {
+  point: number
+  text: string
+  side?: (typeof labelSides)[number]
+}
+export const seriesDraws = ['points', 'line', 'both'] as const
+/** How a series of a line or scatter chart is drawn. */
+export type SeriesDraw = (typeof seriesDraws)[number]
 /** A distance either side of a point, or one below and one above. Null has none. */
 export type ErrorBar = number | [below: number, above: number] | null
 export interface XYSeries extends SeriesStyle, MarkerStyle {
@@ -15,6 +37,16 @@ export interface XYSeries extends SeriesStyle, MarkerStyle {
   yErrors?: ErrorBar[]
   /** A straight line through the points of a scatter series. */
   fit?: FitLayer
+  /** Points, a line or both, whatever the view, so that one chart holds observations and curves. */
+  draw?: SeriesDraw
+  /** Higher numbers are drawn later, on top. Series of one number, 0 by default, keep their order. */
+  order?: number
+  lineWidthPt?: number
+  /** Diameter. */
+  markerSizePt?: number
+  labels?: PointLabel[]
+  /** Shade between the ends of the Y errors along the series instead of a bar at each point. */
+  band?: boolean
   /** One colour per bar, in point order. The series colour fills in for any left out. */
   colors?: string[]
 }
@@ -39,6 +71,7 @@ export interface XYChart {
     /** Leave gaps in time series instead of connecting across missing samples. */
     maxGap?: number
     annotations?: ChartAnnotation[]
+    shades?: ChartShade[]
     yStep?: number
     yFormat?: 'percent' | 'currency' | 'number'
   }
@@ -99,9 +132,27 @@ function parseChart(input: unknown) {
   if (raw.annotations !== undefined) {
     check(Array.isArray(raw.annotations) && raw.annotations.length <= 16, 'invalid annotations')
     options.annotations = raw.annotations.map(entry => {
-      const { axis } = record(entry)
+      const { axis, value, label: text = '', color: ink, dash } = record(entry)
       check(axis === 'x' || axis === 'y', 'invalid annotation axis')
-      return { axis, ...labelledValue(entry) }
+      check(number(value), 'a reference line needs a value')
+      return { axis, value, label: label(text), ...(ink === undefined ? {} : { color: color(ink) }), ...(dash === undefined ? {} : { dash: dashes(dash) }) }
+    })
+  }
+  if (raw.shades !== undefined) {
+    check(Array.isArray(raw.shades) && raw.shades.length <= 16, 'a chart takes up to 16 shaded ranges')
+    options.shades = raw.shades.map((entry): ChartShade => {
+      const { axis, from, to, color: ink, opacity, label: text } = record(entry)
+      check(axis === 'x' || axis === 'y', 'a shaded range is on the x or the y axis')
+      check(!(axis === 'x' && options.categories), 'a shaded range needs a numeric axis')
+      const shade: ChartShade = { axis }
+      if (from !== undefined) { check(number(from), 'invalid start of a shaded range'); shade.from = from }
+      if (to !== undefined) { check(number(to), 'invalid end of a shaded range'); shade.to = to }
+      check(shade.from !== undefined || shade.to !== undefined, 'a shaded range needs a start or an end')
+      check(shade.from === undefined || shade.to === undefined || shade.from < shade.to, 'a shaded range ends after it starts')
+      if (ink !== undefined) shade.color = color(ink)
+      if (opacity !== undefined) shade.opacity = within(opacity, 0.05, 1, 'the opacity of a shaded range')
+      if (text !== undefined) shade.label = label(text)
+      return shade
     })
   }
   if (raw.yFormat !== undefined) {
@@ -122,8 +173,8 @@ function parseChart(input: unknown) {
       if (options.categories) check(Number.isInteger(p[0]) && p[0] >= 0 && p[0] < options.categories.length, 'invalid category index')
       return [p[0], p[1]]
     })
-    const result: XYSeries = { ...readStyle(s), ...readMarker(s), points, ...readErrors(s, points.length, options) }
-    if (s.fit !== undefined) result.fit = readFit(s.fit, result, view)
+    const result: XYSeries = { ...readStyle(s), ...readMarker(s), points, ...readErrors(s, points.length, options), ...readLayers(s, points.length, view) }
+    if (s.fit !== undefined) result.fit = readFit(s.fit, result, result.draw === 'points' ? 'scatter' : result.draw ? 'line' : view)
     if (s.colors !== undefined) {
       check(Array.isArray(s.colors) && s.colors.length <= points.length, 'more colours than points')
       result.colors = s.colors.map(color)
@@ -135,6 +186,50 @@ function parseChart(input: unknown) {
   if (data.publication !== undefined) spec.publication = readPublication(data.publication, view)
   return { spec, domain: ranges(spec) }
 }
+
+const within = (value: unknown, min: number, max: number, name: string) => {
+  check(number(value) && value >= min && value <= max, `${name} is ${min} to ${max}`)
+  return value
+}
+const dashes = (value: unknown) => {
+  check(typeof value === 'string' && /^[0-9. ]{0,40}$/.test(value), 'invalid dash pattern')
+  return value
+}
+function readLayers(s: Record<string, unknown>, count: number, view: string) {
+  const out: Pick<XYSeries, 'draw' | 'order' | 'lineWidthPt' | 'markerSizePt' | 'labels' | 'band'> = {}
+  for (const key of ['draw', 'order', 'lineWidthPt', 'markerSizePt', 'labels', 'band'] as const) check(s[key] === undefined || view !== 'bar', key + ' needs a line or scatter chart')
+  if (s.draw !== undefined) {
+    check(seriesDraws.includes(s.draw as SeriesDraw), 'a series is drawn as points, line or both')
+    out.draw = s.draw as SeriesDraw
+  }
+  if (s.order !== undefined) out.order = within(s.order, -100, 100, 'the draw order')
+  if (s.lineWidthPt !== undefined) out.lineWidthPt = within(s.lineWidthPt, 0.25, 6, 'a line width')
+  if (s.markerSizePt !== undefined) out.markerSizePt = within(s.markerSizePt, 0.5, 20, 'a marker size')
+  if (s.band !== undefined) {
+    check(typeof s.band === 'boolean' && (!s.band || s.yErrors !== undefined), 'a band is drawn from yErrors')
+    if (s.band) out.band = true
+  }
+  if (s.labels !== undefined) {
+    check(Array.isArray(s.labels) && s.labels.length <= 100, 'a series takes up to 100 point labels')
+    out.labels = s.labels.map((entry): PointLabel => {
+      const { point, text, side } = record(entry)
+      check(Number.isInteger(point) && (point as number) >= 0 && (point as number) < count, `a point label names a point from 0 to ${count - 1}`)
+      check(side === undefined || labelSides.includes(side as PointLabel['side'] & string), 'a point label stands right, left, above or below')
+      return { point: point as number, text: label(text), ...(side === undefined ? {} : { side: side as PointLabel['side'] }) }
+    })
+  }
+  return out
+}
+
+/** Whether a chart holds something that only the publication renderer draws. */
+export const needsPrint = ({ series, options: o }: XYChart): boolean =>
+  !!o.shades?.length || !!o.annotations?.some((a) => a.color || a.dash !== undefined || !a.label.trim()) ||
+  series.some((s) => s.marker || s.open || s.xErrors || s.yErrors || s.fit || s.draw || s.order || s.lineWidthPt || s.markerSizePt || s.labels?.length || s.band)
+
+/** How a series is drawn when it does not say: as the view, and with points on a line that has a marker. */
+export const drawOf = (s: XYSeries, view: string): SeriesDraw => s.draw ?? (view === 'scatter' ? 'points' : s.marker ? 'both' : 'line')
+/** The dash of a series. Curves over a scatter plot are solid unless they say otherwise. */
+export const dashOf = (s: XYSeries, view: string): Partial<SeriesStyle> => (view === 'scatter' && s.draw && s.dash === undefined ? { ...s, dash: '' } : s)
 
 function readErrors(s: Record<string, unknown>, count: number, { view, stacked }: XYChart['options']) {
   const result: Pick<XYSeries, 'xErrors' | 'yErrors'> = {}

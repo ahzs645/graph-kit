@@ -1,6 +1,6 @@
 /** A straight line fitted to one scatter series, drawn from the shared regression code. */
 import { confidence, lineInterval, type FitCI } from './regressionCI.js'
-import { check, number, record, type Point } from './report-core.js'
+import { check, color, label, number, record, type Point } from './report-core.js'
 import type { ErrorBar } from './report-xy.js'
 import { mean, originFit, regression } from './stats.js'
 
@@ -21,6 +21,13 @@ export interface FitLayer {
   box?: (typeof fitBoxes)[number] | false
   /** Statistics in the box. All of them by default. */
   show?: FitStatistic[]
+  /** Colour of the line and its band. The default is that of the series. */
+  color?: string
+  /** Lengths of dash and gap. Solid by default. */
+  dash?: string
+  lineWidthPt?: number
+  /** An entry of its own in the legend. A line in its own colour has one anyway. */
+  label?: string
 }
 type Fitted = { points: Point[]; xErrors?: ErrorBar[]; yErrors?: ErrorBar[]; fit?: FitLayer }
 
@@ -52,6 +59,16 @@ export function readFit(input: unknown, series: Omit<Fitted, 'fit'>, view: strin
     check(Array.isArray(raw.show) && raw.show.every((v) => fitStatistics.includes(v)), 'unknown fit statistic')
     fit.show = [...raw.show]
   }
+  if (raw.color !== undefined) fit.color = color(raw.color)
+  if (raw.dash !== undefined) {
+    check(typeof raw.dash === 'string' && /^[0-9. ]{0,40}$/.test(raw.dash), 'invalid dash pattern')
+    fit.dash = raw.dash
+  }
+  if (raw.lineWidthPt !== undefined) {
+    check(number(raw.lineWidthPt) && raw.lineWidthPt >= 0.25 && raw.lineWidthPt <= 6, 'a fit line is 0.25 to 6 pt wide')
+    fit.lineWidthPt = raw.lineWidthPt
+  }
+  if (raw.label !== undefined) fit.label = label(raw.label)
   if (fit.method === 'york') series.points.forEach((_, i) => (deviation(series.xErrors?.[i]), deviation(series.yErrors?.[i])))
   return fit
 }
@@ -115,7 +132,7 @@ function figures(v: number, digits = 3): string {
   }
   return Number(v.toPrecision(digits)).toFixed(Math.max(0, digits - 1 - Math.floor(Math.log10(Math.abs(v))))).replace('-', '−')
 }
-const names: Record<FitMethod, string> = { ols: 'OLS', deming: 'Deming', york: 'York', origin: 'OLS through the origin' }
+export const fitNames: Record<FitMethod, string> = { ols: 'OLS', deming: 'Deming', york: 'York', origin: 'OLS through the origin' }
 
 /** Statements for the box, one for each entry. Spaces inside a statement do not break. */
 export function fitText(fit: FitLayer, r: FitResult): string[] {
@@ -131,7 +148,7 @@ export function fitText(fit: FitLayer, r: FitResult): string[] {
     return [a, b].map((v) => v.toFixed(places).replace(/^-(?=.*[1-9])/, '−').replace(/^-/, '')).join(' to ')
   }
   const lines = [
-    has('method') && names[fit.method] + (fit.method === 'deming' ? `, *{λ} = ${Number((fit.lambda ?? 1).toPrecision(4))}` : ''),
+    has('method') && fitNames[fit.method] + (fit.method === 'deming' ? `, *{λ} = ${Number((fit.lambda ?? 1).toPrecision(4))}` : ''),
     has('equation') && `*{y} = ${figures(r.slope)}*{x}` + (through ? '' : ` ${r.intercept < 0 ? '−' : '+'} ${figures(Math.abs(r.intercept))}`),
     has('ci') && r.ci && `Slope 95 % CI ${range(r.ci.slope)}`,
     has('ci') && r.ci && !through && `Intercept 95 % CI ${range(r.ci.intercept)}`,

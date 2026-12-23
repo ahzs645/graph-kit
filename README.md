@@ -259,6 +259,21 @@ An XY series takes `yErrors` and `xErrors` with one entry for each point: a dist
 
 `marker` is `circle`, `square`, `triangle` or `diamond`, and `open: true` outlines it. Both work on XY series and on the series of a panels figure. An XY line shows markers only when it has a `marker`. A chart that uses error bars, markers or a fit is drawn by the publication renderer even without a `publication` object, in the screen style at the chart's own size.
 
+### Points, curves and marked ranges in one chart
+
+These settings work on line and scatter charts, alone or as a panel of a grid. A chart that uses one is drawn by the publication renderer.
+
+| Setting | Meaning |
+| --- | --- |
+| `draw` on a series | `points`, `line` or `both`, whatever the view. A line over a scatter plot is solid unless it has a `dash` |
+| `order` on a series | Higher numbers are drawn on top. The legend keeps the order of the list. Fitted lines are drawn after all series |
+| `lineWidthPt`, `markerSizePt` on a series | Sizes for one series |
+| `band: true` on a series | Shade between the ends of its `yErrors` instead of drawing a bar at each point. A null error leaves a gap |
+| `labels` on a series | `[{ point: 5, text: 'Darkest group' }]`, up to 100. `point` counts from 0. Each label takes a side that is free, or the `side` you give |
+| `options.shades` | Up to 16 ranges, `{ axis: 'x', from: 1.9, to: 2.6, label: 'Range used' }`. Without one end a range reaches the edge. The label is a legend entry. On bars, use the numeric axis |
+| `options.annotations` | Vertical and horizontal lines. The `label` may be empty, and `color` and `dash` are optional |
+| `publication.referenceLines` | Sloped lines |
+
 ### Fitted lines
 
 Give a scatter series a `fit` to draw a line through its points over their X range, with a box of statistics.
@@ -274,6 +289,7 @@ Give a scatter series a `fit` to draw a line through its points over their X ran
 | `band` | Shade the 95 % confidence band of the line |
 | `box` | A corner such as `inside-top-left`, or `false`. The default is a corner clear of the data, or the emptiest |
 | `show` | Any of `equation`, `ci`, `r2`, `rmse`, `n` and `method`. All by default |
+| `color`, `dash`, `lineWidthPt`, `label` | Look of the line and its band, and a legend entry of its own. By default the line takes the colour of its series and shares its entry |
 
 York needs `xErrors` and `yErrors` above zero for every point, the same on both sides, and reads them as one standard deviation with no correlation between X and Y. The numbers come from the `stats` and `regressionCI` modules. Intervals and bands are percentiles of 500 bootstrap resamples of whole points, which takes the points as independent, and they need 8 points. For daily series with month-to-month persistence they are too narrow. R² is the squared correlation, whichever line is drawn, except through the origin, where it is 1 − RSS/Σy² and marked as uncentred. RMSE is the vertical distance from the drawn line, over n. The fit uses every point of the series, also those outside the axis limits. `seriesFit(series)` returns the numbers, to quote the same values in the text.
 
