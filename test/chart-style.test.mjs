@@ -104,7 +104,11 @@ test('widths follow the figure: a wide one stays wide, many panels take the page
   const slides = builtInStyles.find((s) => s.id === 'slides').style
   assert.deepEqual(applyStyle(applyStyle(compare, slides), acs), applyStyle(compare, acs))
   const square = applyStyle({ ...compare, publication: { aspect: { mode: 'equal' } } }, slides).publication
-  assert.deepEqual([square.widthMm, square.heightMm], [190.5, undefined])
+  assert.equal(square.heightMm, undefined)
+  for (const f of [compare, { ...compare, options: { ...compare.options, split: { by: 'series' } } }]) {
+    const high = Number(/data-height-mm="([\d.]+)"/.exec(renderChartSvg(applyStyle(f, slides)))[1])
+    assert.ok(high <= 190.7 && high > 100, String(high))
+  }
   const hidden = xy([{ name: 'A', points }], { legend: 'none' })
   assert.equal(applyStyle(hidden, slides).publication.legend, undefined)
 })

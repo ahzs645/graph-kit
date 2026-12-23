@@ -4,7 +4,7 @@ import { gridPlaces } from './print-grid.js'
 import { colourDistances } from './report-check.js'
 import { check, color, label, markerShapes, record, seriesStyle, type MarkerShape } from './report-core.js'
 import { crossPlot, publicationFor, publicationTarget, publicationValue, readPublication, type Publication, type PublicationTarget } from './publication.js'
-import { readFigure, type Figure } from './report.js'
+import { readFigure, renderChartSvg, type Figure } from './report.js'
 import type { PlainFigure } from './analysis.js'
 import { splitColumns, splitNames } from './report-split.js'
 import { unitOf } from './report-units.js'
@@ -159,7 +159,10 @@ export interface StyleOptions {
 export function applyStyle(input: Figure, style: ChartStyle, options: StyleOptions = {}): Figure {
   const figure = readFigure(input), look = readStyle(style)
   const paint = painter(look, options)
-  if (figure.kind !== 'grid') return readFigure(finished(paint(figure as PlainFigure), publicationOf(figure as PlainFigure, look, options.beneath)))
+  if (figure.kind !== 'grid') {
+    const styled = readFigure(finished(paint(figure as PlainFigure), publicationOf(figure as PlainFigure, look, options.beneath)))
+    return options.beneath ? styled : onPage(styled, look.publication.heightMm)
+  }
   // The panels of a grid take what they lack from the grid. What a style sets for their kind alone is set on them.
   const panels = figure.panels.map((panel) => {
     const own: Publication = { ...panel.figure.publication }, target = publicationTarget(panel.figure), typed = look.byType?.[target]
@@ -299,6 +302,26 @@ function publicationOf(figure: Figure, style: ChartStyle, beneath = false): Publ
   if (own.heightMm !== undefined && given.heightMm === undefined && own.widthMm && out.widthMm && target !== 'matrix' && target !== 'radar' && !wall)
     out.heightMm = Math.round(Math.min(600, Math.max(30, (own.heightMm * out.widthMm) / own.widthMm)) * 10) / 10
   return fitted(figure, out, given.heightMm !== undefined)
+}
+
+/** A square plot takes its height from its width, titles and legend. Narrow it until it fits the height of the page. */
+function onPage(figure: Figure, high?: number): Figure {
+  let fits = figure, next = figure
+  for (let i = 0; high && i < 10; i++) {
+    const p = next.publication
+    if (!p?.widthMm || p.heightMm) break
+    let drawn: number
+    try {
+      drawn = Number(/ data-height-mm="([\d.]+)"/.exec(renderChartSvg(next))?.[1])
+    } catch {
+      // Too narrow for its type. The last one that can be drawn stays, a little higher than the page.
+      break
+    }
+    fits = next
+    if (!(drawn > high + 0.1) || p.widthMm <= 40) break
+    next = { ...next, publication: { ...p, widthMm: Math.floor(Math.max(40, p.widthMm - (drawn - high)) * 10) / 10 } } as Figure
+  }
+  return fits
 }
 
 /** Fit a figure with a shape of its own into the page of a style that sets both a width and a height. */
