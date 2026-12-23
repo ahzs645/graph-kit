@@ -4,7 +4,7 @@ GraphKit provides TypeScript statistics, plot geometry and SVG renderers for sci
 
 ## Use the package
 
-This repository is distributed by Git commit. Link it as a local package with a file dependency on `@ahzs645/graph-kit`. Use Node 22 or newer, install with `npm ci` in this directory, then run `npm test`. This builds ESM and TypeScript declarations under `dist/` and runs the numerical and rendering tests. Use `npm run build` to recompile after editing. A bundler consuming a local symlink should deduplicate React, React DOM and D3.
+This repository is distributed by Git commit. Depend on `git+https://github.com/ahzs645/graph-kit.git#<commit>` and npm builds it on install. Packages in one application must name the same commit, or each gets a copy of its own. To work on both at once, link it as a local package with a file dependency on `@ahzs645/graph-kit`. Use Node 22 or newer, install with `npm ci` in this directory, then run `npm test`. This builds ESM and TypeScript declarations under `dist/` and runs the numerical and rendering tests. Use `npm run build` to recompile after editing. A bundler consuming a local symlink should deduplicate React, React DOM and D3.
 
 Import the modules you need. Calculation modules can run in Node without a browser or a React root.
 
@@ -33,6 +33,7 @@ The fit uses all four pairs. Three points appear inside the axes. Exclusions bel
 | `react/ScatterMark`, `react/ScatterLayer`, `react/HitLayer` | Point shapes, focus and pin overlays, nearest-point lookup and pointer events |
 | `react/SweepPlot`, `react/IntervalStrip` | Lines, steps, bars, intervals and grouped forest plots |
 | `react/HeatMatrix`, `react/HeatCell` | Matrix layout, accessible hover and keyboard navigation, cell labels |
+| `react/Sparkline` | The shape of a series beside its printed value |
 | `react/ProfilePlot` | Elevation along a route or a value along a recording, with grade bars or fill, end marks, gaps and a cursor |
 | `react/SpectrumPlot`, `react/SpectralRegions` | Reversed spectral axes, multi-grid traces, interval ribbons, hatching and readouts |
 
@@ -592,6 +593,11 @@ time. `pointsOnly` on a series draws samples without joining them, `opacity`
 fades a series that is context for another, and `color` on an axis ties it to
 the series it measures. Give several charts the same `cursor` and `onCursor` to
 read them together, with `readout={false}` when the page prints the values.
+
+Set `sparse` on series that have timestamps of their own, so that rows of the
+others do not break the line, and `xDomain` for a window that reaches past the
+readings. `curve: 'step'` holds each reading until the next, and `endPoint`
+marks the latest one.
 
 `alignedScale(extent, intervals)` from `interactive/alignedScale` returns a
 round domain and its ticks. Use the same number of intervals for the left and

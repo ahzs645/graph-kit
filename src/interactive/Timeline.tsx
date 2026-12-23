@@ -1,6 +1,6 @@
 import { envelope } from './preview.js'
 import { usePointerAnchor, localPointer } from './Readout.js'
-import { area, curveMonotoneX, curveLinear, scaleLinear } from 'd3'
+import { area, curveMonotoneX, curveLinear, curveStepAfter, scaleLinear } from 'd3'
 import { useId, useMemo, useState, useRef, type KeyboardEvent, type PointerEvent, type ReactNode } from 'react'
 import { LiveBar, LiveLine } from '../react/LiveMarks.js'
 import { Axes, numberLabel, Readout } from './axes.js'
@@ -48,6 +48,7 @@ export function Timeline(props: TimelineProps) {
     series,
     rows,
     range,
+    xDomain,
     yDomain,
     rightDomain,
     references,
@@ -77,8 +78,8 @@ export function Timeline(props: TimelineProps) {
   const [drag, setDrag] = useState<[number, number] | null>(null)
   const start = useRef<number | null>(null)
   const model = useMemo(
-    () => (rows.length ? timelineLayout({ series, rows, range, yDomain, rightDomain, references }) : null),
-    [series, rows, range, yDomain, rightDomain, references],
+    () => (rows.length ? timelineLayout({ series, rows, range, xDomain, yDomain, rightDomain, references }) : null),
+    [series, rows, range, xDomain, yDomain, rightDomain, references],
   )
   const box = useMemo(
     () =>
@@ -119,10 +120,11 @@ export function Timeline(props: TimelineProps) {
         const points =
           item.kind === 'bar'
             ? []
-            : model.visible.map((row) => {
+            : (item.sparse ? model.visible.filter((row) => valid(row[item.id])) : model.visible).map((row) => {
                 const v = row[item.id]
                 return { x: x(row.x), y: valid(v) ? scale(v) : null }
               })
+        const end = points.findLast((p) => p.y != null)
         if (item.kind === 'bar' && model.slots) {
           const slot = model.bars.indexOf(item)
           return (
@@ -131,7 +133,8 @@ export function Timeline(props: TimelineProps) {
                 const v = model.visible[i][item.id]
                 const step = (x(b) - x(a)) / model.bars.length
                 const gap = step > 5 ? 1 : 0
-                const rect = { x: x(a) + slot * step + gap / 2, width: step - gap }
+                const rect = { x: x(a) + slot * step + gap / 2, width: Math.max(1, step - gap) }
+                if (!valid(v) && item.sparse) return null
                 if (!valid(v))
                   return (
                     <rect
@@ -175,7 +178,13 @@ export function Timeline(props: TimelineProps) {
                       .x((p) => p.x)
                       .y0(bottom)
                       .y1((p) => p.y!)
-                      .curve(item.curve === 'monotone' ? curveMonotoneX : curveLinear)(points) ?? undefined
+                      .curve(
+                        item.curve === 'monotone'
+                          ? curveMonotoneX
+                          : item.curve === 'step'
+                            ? curveStepAfter
+                            : curveLinear,
+                      )(points) ?? undefined
                   }
                 />
               </>
@@ -183,7 +192,7 @@ export function Timeline(props: TimelineProps) {
             {!item.pointsOnly && (
               <LiveLine
                 points={!item.curve || item.curve === 'linear' ? envelope(points, box.width) : points}
-                type={item.curve}
+                type={item.curve === 'step' ? 'stepAfter' : item.curve}
                 stroke={item.color}
                 strokeWidth={item.strokeWidth ?? 1.8}
               />
@@ -203,6 +212,15 @@ export function Timeline(props: TimelineProps) {
                   fill={item.color}
                 />
               ) : null,
+            )}
+            {item.endPoint && end && (
+              <circle
+                data-graphkit="end-point"
+                cx={end.x}
+                cy={end.y!}
+                r={(item.strokeWidth ?? 1.8) * 1.5}
+                fill={item.color}
+              />
             )}
           </g>
         )

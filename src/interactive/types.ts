@@ -96,6 +96,11 @@ export interface SeriesStyle extends ChartSeries {
   /** Samples alone, for directions and other readings where a joining line means nothing. */
   pointsOnly?: boolean
   gradient?: boolean
-  curve?: 'linear' | 'monotone'
+  /** `step` holds each reading until the next one. */
+  curve?: 'linear' | 'monotone' | 'step'
+  /** Join samples across rows that belong to other series, when each has its own timestamps. */
+  sparse?: boolean
+  /** Mark the latest sample. */
+  endPoint?: boolean
   radius?: number
 }

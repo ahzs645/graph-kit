@@ -5,6 +5,7 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import { Timeline } from '../dist/interactive/Timeline.js'
 import { timelineLayout } from '../dist/interactive/timelineLayout.js'
 import { alignedScale } from '../dist/interactive/alignedScale.js'
+import { Sparkline } from '../dist/react/Sparkline.js'
 import { axisValues } from '../dist/interactive/axes.js'
 import { projectDomain, selectedRange, nearestIndex, zoomDomain, columnSpans } from '../dist/interactive/geometry.js'
 import { scatterIndex } from '../dist/interactive/scatterIndex.js'
@@ -174,4 +175,33 @@ test('point series draw samples without joining them; axis ink and insets are th
   assert.match(out, /data-graphkit="y-axis" fill="teal"/)
   assert.match(out, /opacity="0.4"/)
   assert.match(out, /<clipPath[^>]*><rect[^>]*height="224.8"/)
+})
+test('series with their own timestamps join across each other, in a window wider than the readings', () => {
+  const rows = [
+    { x: 10, a: 1, b: null },
+    { x: 11, a: null, b: 4 },
+    { x: 14, a: 3, b: null },
+    { x: 15, a: null, b: 5 },
+  ]
+  const series = [
+    { ...a, sparse: true, curve: 'step', endPoint: true },
+    { id: 'b', color: 'blue', label: 'B', sparse: true },
+  ]
+  const out = svg({ rows, series, xDomain: [0, 20] })
+  for (const [, d] of out.matchAll(/data-graphkit="line" d="([^"]*)"/g)) assert.equal(d.match(/M/g).length, 1)
+  assert.equal(out.match(/data-graphkit="end-point"/g).length, 1)
+  assert.deepEqual(timelineLayout({ rows, series, xDomain: [0, 20] }).xDomain, [0, 20])
+  const bars = svg({ rows, series: series.map((s) => ({ ...s, kind: 'bar' })), xDomain: [0, 20] })
+  assert.doesNotMatch(bars, /data-graphkit="missing"/)
+})
+test('a sparkline keeps its line inside the picture, breaks at gaps and says nothing it was not told', () => {
+  const draw = (props) =>
+    renderToStaticMarkup(createElement(Sparkline, { width: 100, height: 20, values: [1, 5, null, 2, 3], ...props }))
+  const out = draw({ fill: true, endPoint: true, color: 'teal' })
+  assert.match(out, /aria-hidden="true"/)
+  assert.equal(out.match(/data-graphkit="line" d="([^"]*)"/)[1].match(/M/g).length, 2)
+  assert.doesNotMatch(out, /NaN/)
+  assert.match(draw({ label: 'Seven days', fill: '#fff2' }), /role="img" aria-label="Seven days".*fill="#fff2"/)
+  assert.doesNotMatch(draw({ values: [4, 4, 4] }), /NaN/)
+  assert.equal(draw({ values: [4, null] }), '')
 })
