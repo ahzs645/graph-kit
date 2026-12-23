@@ -1,7 +1,7 @@
 /** Fields for what a line or scatter chart can hold beyond plain series. */
 import { useState } from 'react'
 import { pasteColorValues } from '../report-data.js'
-import { blandAltman, labelSides, palettes, plainText, type ChartShade, type ColorScale, type Palette, type PointLabel, type SeriesDraw, type XYChart, type XYSeries } from '../report.js'
+import { blandAltman, labelSides, palettes, plainText, twoSided, type ChartShade, type ColorScale, type Palette, type PointLabel, type SeriesDraw, type XYChart, type XYSeries } from '../report.js'
 import { Button, Fields, Items, Row, Section } from './editor/surface.js'
 import { capital, drop, place, reason } from './editor/types.js'
 import { Area, Check, Choice, Colour, Num, Position, Text } from './fields.js'
@@ -82,7 +82,7 @@ export function SeriesLayerFields(own: SeriesEdit) {
   )
 }
 
-const paletteNames: Record<Palette, string> = { viridis: 'Viridis', cividis: 'Cividis', greys: 'Greys', blues: 'Blues', rdbu: 'Red to blue, two-sided' }
+const paletteNames: Record<Palette, string> = { viridis: 'Viridis', cividis: 'Cividis', greys: 'Greys', blues: 'Blues', rdbu: 'Red to blue, two-sided', puor: 'Purple to orange, two-sided', brbg: 'Brown to green, two-sided' }
 /** Whether a series can take cells or a third variable. */
 export const takesColours = (s: XYSeries, view: string) => view !== 'bar' && (s.draw ?? (view === 'scatter' ? 'points' : view)) !== 'line'
 const counted = (chart: XYChart) => chart.series.some((s) => s.density)
@@ -147,11 +147,11 @@ export function ColourScaleFields({ chart, change }: ChartEdit) {
     <Section name="Colour scale of the chart">
       <Fields>
         <Text name="Scale title" setting="scaleTitle" value={c.label} set={(label) => set({ label })} placeholder={cells ? 'Count' : 'Name (unit)'} />
-        <Choice<Palette> name="Palette" value={c.palette} set={(palette) => set({ palette, ...(palette === 'rdbu' ? {} : { center: undefined }) })} choices={[['', 'Viridis'], ...palettes.filter((v) => v !== 'viridis').map((v) => [v, paletteNames[v]] as const)]} />
+        <Choice<Palette> name="Palette" value={c.palette} set={(palette) => set({ palette, ...(palette && twoSided.includes(palette) ? {} : { center: undefined }) })} choices={[['', 'Viridis'], ...palettes.filter((v) => v !== 'viridis').map((v) => [v, paletteNames[v]] as const)]} />
         <Choice<'log'> name="Colour steps" value={c.scale} set={(scale) => set({ scale, ...(scale ? Object.fromEntries((['min', 'max', 'center'] as const).filter((k) => (c[k] ?? 1) <= 0).map((k) => [k, undefined])) : {}) })} choices={[['', 'Even'], ['log', 'Log']]} />
         <Num name="Scale from" value={c.min} set={(min) => set({ min })} />
         <Num name="Scale to" value={c.max} set={(max) => set({ max })} />
-        {c.palette === 'rdbu' && <Num name="Middle" value={c.center} set={(center) => set({ center })} />}
+        {c.palette && twoSided.includes(c.palette) && <Num name="Middle" value={c.center} set={(center) => set({ center })} />}
         <Check name="Reverse" value={c.reverse} set={(reverse) => set({ reverse })} />
         <Check name="Hide the colour bar" value={c.bar === false} set={(v) => set({ bar: v ? false : undefined })} />
       </Fields>

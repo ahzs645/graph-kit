@@ -3,6 +3,8 @@ import type { Finding } from './report-check.js'
 import type { AnalysisFigure, Extent } from './analysis.js'
 import { gridWidthMm, publicationValue, type Publication, type PublicationLegend } from './publication.js'
 import { clippedPath, type MarkerShape, type Point } from './report-core.js'
+import { hatchPath, type Hatch } from './print-hatch.js'
+import { tint } from './report-color.js'
 import type { DistributionChart } from './report-distribution.js'
 import { drawText, textWidth, type Anchor, type Type } from './report-text.js'
 import type { XYChart } from './report-xy.js'
@@ -88,6 +90,21 @@ export class Pen {
   area(points: Point[], fill: string, opacity: number) {
     this.parts.push(`<polygon points="${points.map((p) => p.map(place).join(',')).join(' ')}" fill="${fill}" fill-opacity="${opacity}"/>`)
     this.along(points)
+  }
+  /** Lines of a colour within a closed shape. */
+  hatch(shape: Point[], color: string, hatch: Hatch) {
+    const d = hatchPath(shape, hatch, this.s.size * 0.5)
+    if (!d) return
+    this.thin = Math.min(this.thin, this.s.rule)
+    this.parts.push(`<path d="${d}" fill="none" stroke="${color}" stroke-width="${place(this.s.rule)}"/>`)
+  }
+  /** A light tint of a colour, lines over it and an edge around it. Below 1 the tint lets what is behind it through. */
+  hatched(shape: Point[], color: string, hatch: Hatch, opacity = 1) {
+    const at = shape.map((p) => p.map(place).join(',')).join(' ')
+    this.parts.push(`<polygon points="${at}" fill="${opacity < 1 ? color : tint(color, 0.25)}"${opacity < 1 ? ` fill-opacity="${opacity}"` : ''}/>`)
+    this.hatch(shape, color, hatch)
+    if (opacity >= 1) this.parts.push(`<polygon points="${at}" fill="none" stroke="${color}" stroke-width="${place(this.s.rule)}" stroke-linejoin="round"/>`)
+    for (const p of shape) this.busy.push(p)
   }
   path(points: Point[], box: Box, stroke: string, width = this.s.line, dash = '') {
     const d = clippedPath(points, box, place)

@@ -72,12 +72,12 @@ export function blandAltman(chart: XYChart, difference: 'absolute' | 'percent' =
       check(difference === 'absolute' || middle > 0, `differences in percent need means above zero, which "${s.name}" does not have everywhere`)
       return [middle, difference === 'percent' ? (100 * (b - a)) / middle : b - a]
     })
-    const { name, color, marker, open, markerSizePt, opacity, order, colorValues, labels, hidden } = s
-    return Object.fromEntries(Object.entries({ name, color, marker, open, markerSizePt, opacity, order, colorValues, labels, hidden, points, draw: 'points', agreement: {} }).filter(([, v]) => v !== undefined))
+    const { name, color, marker, open, markerSizePt, opacity, order, colorValues, labels, hidden, groups } = s
+    return Object.fromEntries(Object.entries({ name, color, marker, open, markerSizePt, opacity, order, colorValues, labels, hidden, groups, points, draw: 'points', agreement: {} }).filter(([, v]) => v !== undefined))
   }) as unknown as XYChart['series']
-  const { colorScale, legend, width, height, title, axisColor, axisTitleSize, tickLabelSize } = o
+  const { split, colorScale, legend, width, height, title, axisColor, axisTitleSize, tickLabelSize } = o
   const options = Object.fromEntries(Object.entries({
-    colorScale, legend, width, height, title, axisColor, axisTitleSize, tickLabelSize, view: 'scatter',
+    split, colorScale, legend, width, height, title, axisColor, axisTitleSize, tickLabelSize, view: 'scatter',
     xLabel: 'Mean of the two' + (unit ? ` (${unit})` : ''), yLabel: `${y.name} − ${x.name}` + (difference === 'percent' ? ' (% of mean)' : unit ? ` (${unit})` : ''),
   }).filter(([, v]) => v !== undefined)) as unknown as XYChart['options']
   const { aspect: _, referenceLines: _r, ...publication } = chart.publication ?? {}

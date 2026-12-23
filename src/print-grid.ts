@@ -1,13 +1,13 @@
 /** Panels of any kind on one page, with their plot areas in line. */
 import type { Extent, Grid, PlainFigure } from './analysis.js'
-import type { Axis } from './print-axes.js'
+import { scale, type Axis } from './print-axes.js'
 import { drawLegend, engine, heading, legendRows, nextLabel, rowsHeight, shapedHeight, source, wantedSpot, type Engine, type Entry, type Frame, type Plan } from './print-layout.js'
 import { Pen, pt, type Style } from './print-pen.js'
 import type { Publication, PublicationLegend } from './publication.js'
 import { check } from './report-core.js'
 import { colourFindings } from './report-check.js'
 import { plainText } from './rich-text.js'
-import { textWidth, type Type } from './report-text.js'
+import { textWidth, wrapText, type Type } from './report-text.js'
 
 export interface PanelArt {
   p: Publication
@@ -52,7 +52,9 @@ export function gridPlaces(panels: readonly { span?: number }[], columns: number
 export function layoutGrid(grid: Grid, p: Publication, s: Style, type: Type, make: MakePanel) {
   const { size, width: W } = s
   const { columns } = grid
-  const gap = pt(grid.gapMm ?? 3)
+  // Many narrow plots need headings on several lines, a smaller space between them, and labels that give way.
+  const dense = columns > 6 || grid.axisTitles === 'outer'
+  const gap = pt(grid.gapMm ?? (columns > 6 ? 1 : 3))
   const page = new Pen(s, type)
   const inset = Math.max(s.rule, 1)
   const places = gridPlaces(grid.panels, columns)
@@ -65,15 +67,31 @@ export function layoutGrid(grid: Grid, p: Publication, s: Style, type: Type, mak
     }
   })
   share(grid, cells, make)
-  for (const c of cells) if (c.frame) c.frame.heading = c.title ?? c.frame.heading
+  for (const c of cells) if (c.frame) {
+    c.frame.heading = c.title ?? c.frame.heading
+    if (dense) c.frame.wrapHeading = true
+  }
+  const once = { x: '', y: '' }
+  if (grid.axisTitles === 'outer') for (const side of ['x', 'y'] as const) {
+    const axes = cells.map((c) => c.frame?.[side])
+    // Blocks, and plots with titles of their own, keep a title on each.
+    if (!axes.every((a) => a?.title?.trim() && a.title === axes[0]!.title)) continue
+    once[side] = axes[0]!.title!
+    for (const a of axes) a!.once = true
+  }
 
   // One legend for the figure lists every distinct entry once, in the order of the panels.
   const common: Entry[] = []
   if (grid.legend && grid.legend !== 'each')
     for (const e of cells.flatMap((c) => c.frame?.entries ?? [])) if (!common.some((o) => JSON.stringify(o) === JSON.stringify(e))) common.push(e)
+  if (grid.legend === 'auto' && common.length < 2) common.length = 0
+  const bottom = grid.legend === 'bottom' || grid.legend === 'auto'
   const side = common.length && grid.legend === 'right' ? legendRows(common, W * 0.3, true, type) : undefined
   const band = common.length && !side ? legendRows(common, W - 2 * inset, false, type) : undefined
-  const room = W - (side ? side.width + size * 1.4 : 0)
+  const margin = once.y ? s.titleSize * 1.2 + size * 0.4 : 0
+  const room = W - margin - (side ? side.width + size * 1.4 : 0)
+  const xTitle = once.x ? wrapText(once.x, room, type, s.titleSize, 3) : []
+  const foot = xTitle.length ? xTitle.length * s.titleSize * 1.2 + size * 0.3 : 0
 
   let top = inset
   if (s.title) top = heading(page, grid, top)
@@ -101,7 +119,7 @@ export function layoutGrid(grid: Grid, p: Publication, s: Style, type: Type, mak
       rights = Array.from({ length: columns }, (_, k) => Math.max(0, ...cells.map((c, i) => (c.column + c.span - 1 === k ? (plans[i]?.right ?? 0) : 0))))
       const free = room - sum(lefts) - sum(rights) - gap * (columns - 1)
       widths = weights.map((w) => (free * w) / sum(weights))
-      check(Math.min(...widths) >= size * 4, `the printed width leaves no room for ${columns} columns of plots`)
+      check(Math.min(...widths) >= size * (dense ? 2.5 : 4), `the printed width leaves no room for ${columns} columns of plots`)
       const across = (c: Cell) => {
         let pw = widths[c.column]
         for (let k = c.column + 1; k < c.column + c.span; k++) pw += rights[k - 1] + gap + lefts[k] + widths[k]
@@ -135,11 +153,11 @@ export function layoutGrid(grid: Grid, p: Publication, s: Style, type: Type, mak
       let each: number | undefined
       if (s.height !== undefined && loose) {
         const used = sum(settledRows.map((v, r) => (v === undefined ? margins[r].above + margins[r].below : Math.max(v + margins[r].above + margins[r].below, blockRow(r)))))
-        each = (s.height - start - inset - (band && grid.legend === 'bottom' ? band.height + size * 0.6 : 0) - gap * (rows - 1) - used) / loose
+        each = (s.height - start - inset - (band && bottom ? band.height + size * 0.6 : 0) - foot - gap * (rows - 1) - used) / loose
         check(each >= size * 3, 'the printed height leaves no room for the plots')
       }
       heights = settledRows.map((v, r) => {
-        const natural = () => Math.max(...inRow(r).map((c) => (c.frame ? Math.max(across(c) / c.frame.shape / (0.5 + c.span / 2), rowsHeight(c.frame, size)) : 0)))
+        const natural = () => Math.max(...inRow(r).map((c) => (c.frame ? Math.max(across(c) / c.frame.shape / (0.5 + c.span / 2), rowsHeight(c.frame, size), dense ? size * 7 : 0) : 0)))
         const ph = v ?? each ?? natural()
         return { above: margins[r].above, ph, tall: Math.max(ph + margins[r].above + margins[r].below, blockRow(r)) }
       })
@@ -154,8 +172,20 @@ export function layoutGrid(grid: Grid, p: Publication, s: Style, type: Type, mak
   const trial = settled(wanted.map((w) => (w === 'auto' ? 'none' : w)))
   const spots = wanted.map((w, i) => (w === 'auto' ? cells[i].sheet.freeSpot(cells[i].frame!, trial.sizes[i]) : w))
   const { plans, blocks, sizes, lefts, rights, widths, heights } = auto ? settled(spots) : trial
-  const starts = widths.map((_, k) => sum(widths.slice(0, k)) + sum(lefts.slice(0, k)) + sum(rights.slice(0, k)) + gap * k)
+  const starts = widths.map((_, k) => margin + sum(widths.slice(0, k)) + sum(lefts.slice(0, k)) + sum(rights.slice(0, k)) + gap * k)
   const tops = heights.map((_, r) => start + sum(heights.slice(0, r).map((h) => h.tall)) + gap * r)
+
+  // The last number under one plot gives way to the first under the next.
+  if (dense) cells.forEach((c, i) => {
+    const next = cells.findIndex((d) => d.row === c.row && d.column === c.column + c.span), [p, q] = [plans[i]?.x, plans[next]?.x]
+    if (!c.frame || !p || !q || c.frame.x.bare || cells[next].frame!.x.bare || p.turned || q.turned) return
+    const ends = (k: number, x: typeof p) => {
+      const at = scale(cells[k].frame!.x, 0, sizes[k].pw), left = starts[cells[k].column] + plans[k]!.left
+      return x.ticks.flatMap((t, j) => (x.shown[j] ? [{ j, at: left + at(t.value), half: Math.max(...x.lines[j].map((l) => textWidth(l, type))) / 2 }] : [])).sort((a, b) => a.at - b.at)
+    }
+    const mine = ends(i, p), first = ends(next, q)[0], last = mine[mine.length - 1]
+    if (first && mine.length > 1 && last.at + last.half + size * 0.4 > first.at - first.half) p.shown = p.shown.map((v, j) => v && j !== last.j)
+  })
 
   const named = (c: Cell) => c.label || 'panel ' + (cells.indexOf(c) + 1)
   for (const v of colourFindings(common)) page.found.push(v)
@@ -183,8 +213,17 @@ export function layoutGrid(grid: Grid, p: Publication, s: Style, type: Type, mak
     page.embed(block.pen, x, at)
   })
   top = tops[rows - 1] + heights[rows - 1].tall
-  if (side) drawLegend(page, side, room + size * 1.4, start + heights[0].above)
-  if (band && grid.legend === 'bottom') {
+  if (once.y) {
+    const from = Math.min(...cells.map((c) => tops[c.row] + heights[c.row].above)), to = tops[rows - 1] + heights[rows - 1].above + heights[rows - 1].ph
+    page.text(once.y, inset + s.titleSize * 0.85, (from + to) / 2, { size: s.titleSize, angle: -90, room: to - from })
+  }
+  xTitle.forEach((l, k) => {
+    const from = starts[0] + lefts[0], to = starts[columns - 1] + lefts[columns - 1] + widths[columns - 1]
+    page.text(l, (from + to) / 2, top + size * 0.3 + s.titleSize * (0.95 + k * 1.2), { size: s.titleSize, room: to - from })
+  })
+  top += foot
+  if (side) drawLegend(page, side, margin + room + size * 1.4, start + heights[0].above)
+  if (band && bottom) {
     drawLegend(page, band, inset, top + size * 0.6)
     top += band.height + size * 0.6
   }
@@ -196,10 +235,13 @@ export function layoutGrid(grid: Grid, p: Publication, s: Style, type: Type, mak
 function share(grid: Grid, cells: Cell[], make: MakePanel) {
   if (!grid.shareX && !grid.shareY) return
   const plots = cells.filter((c) => c.frame)
-  const groups = (on: boolean | undefined, key: (c: Cell) => string): Group[] =>
+  const groups = (on: boolean | 'all' | undefined, key: (c: Cell) => string): Group[] =>
     on ? [...new Set(plots.map(key))].map((k) => ({ cells: plots.filter((c) => key(c) === k) })) : []
   const sets = { x: groups(grid.shareX, (c) => c.column + '/' + c.span), y: groups(grid.shareY, (c) => String(c.row)) }
-  const of = (side: 'x' | 'y', c: Cell) => sets[side].find((g) => g.cells.includes(c))
+  const lines = { ...sets }
+  // One range for all, still labelled at the foot of each column and the start of each row.
+  for (const side of ['x', 'y'] as const) if (grid[side === 'x' ? 'shareX' : 'shareY'] === 'all') sets[side] = [{ cells: plots }]
+  const of = (side: 'x' | 'y', c: Cell, from = sets) => from[side].find((g) => g.cells.includes(c))
   const name = (c: Cell) => 'panel ' + (c.label || cells.indexOf(c) + 1)
   for (const side of ['x', 'y'] as const) {
     const letter = side.toUpperCase()
@@ -211,6 +253,7 @@ function share(grid: Grid, cells: Cell[], make: MakePanel) {
         const both = `${name(first)} and ${name(c)} share ${side === 'x' ? 'an X' : 'a Y'} axis and `
         check((a.title ?? '') === (b.title ?? ''), both + `need the same ${letter} axis title`)
         check(!a.log === !b.log && a.auto === b.auto, both + 'need the same kind of scale')
+        check(!a.reverse === !b.reverse, both + 'have to run the same way')
         check(!a.category === !b.category && (!a.category || JSON.stringify(a.fixed) === JSON.stringify(b.fixed)), both + 'need the same groups')
       }
     }
@@ -229,7 +272,7 @@ function share(grid: Grid, cells: Cell[], make: MakePanel) {
     const equal = c.p.aspect?.mode === 'equal'
     const x = of('x', c)?.range ?? (equal ? of('y', c)?.range : undefined), y = of('y', c)?.range ?? (equal ? x : undefined)
     c.frame = make(c.figure, { x, y }).frame!
-    const last = of('x', c)?.cells.reduce((low, o) => (o.row > low.row ? o : low)), first = of('y', c)?.cells[0]
+    const last = of('x', c, lines)?.cells.reduce((low, o) => (o.row > low.row ? o : low)), first = of('y', c, lines)?.cells[0]
     if (last && last !== c) c.frame.x.bare = true
     if (first && first !== c) c.frame.y.bare = true
   }

@@ -6,6 +6,8 @@ import type { FrameOptions, MarkerStyle, Point, SeriesStyle } from './report-cor
 import { plainText } from './rich-text.js'
 import { fitBoxes, readFit, type FitLayer } from './report-fit.js'
 import { readPublication, type Publication } from './publication.js'
+import { readHatch, type Hatch } from './print-hatch.js'
+import { readSplit, type Split } from './report-split.js'
 
 export type AxisLabel = { value: number; label: string }
 /** A line across the plot at one value. The label may be empty. */
@@ -20,6 +22,7 @@ export interface ChartShade {
   opacity?: number
   /** An entry in the legend. */
   label?: string
+  hatch?: Hatch
 }
 export const labelSides = ['right', 'left', 'above', 'below'] as const
 /** Text beside one point, by its place in `points`, from 0. Without a side it takes one that is free. */
@@ -79,6 +82,12 @@ export interface XYSeries extends SeriesStyle, MarkerStyle {
   colorValues?: (number | null)[]
   /** One colour per bar, in point order. The series colour fills in for any left out. */
   colors?: string[]
+  /** Lines over a light tint of the colour, for bars, stacked areas and bands. Told apart without colour. */
+  hatch?: Hatch
+  /** One for each point: the group that `options.split` reads, such as a site, a month or a date. */
+  groups?: (string | number | null)[]
+  /** One for each point: the readings behind it, when it is a mean or another summary. */
+  counts?: (number | null)[]
 }
 export interface XYChart {
   kind: 'xy'
@@ -110,6 +119,14 @@ export interface XYChart {
      * as 2024-03-05 are read into them. */
     xScale?: 'log' | 'time'
     yScale?: 'log'
+    /** Run an axis the other way, such as wavenumbers from 4000 down to 1500. The limits stay the lower and the upper one. */
+    xReverse?: boolean
+    yReverse?: boolean
+    y2Reverse?: boolean
+    /** Print the number of readings: under bars from `counts`, and with the name of a series of points. */
+    showN?: boolean
+    /** Draw the chart as a grid of panels, one for each group. */
+    split?: Split
     /** The right-hand axis, for series with axis: 'right'. */
     y2Label?: string
     y2Min?: number
@@ -187,7 +204,7 @@ function parseChart(input: unknown) {
   if (raw.shades !== undefined) {
     check(Array.isArray(raw.shades) && raw.shades.length <= 16, 'a chart takes up to 16 shaded ranges')
     options.shades = raw.shades.map((entry): ChartShade => {
-      const { axis, from, to, color: ink, opacity, label: text } = record(entry)
+      const { axis, from, to, color: ink, opacity, label: text, hatch } = record(entry)
       check(axis === 'x' || axis === 'y', 'a shaded range is on the x or the y axis')
       check(!(axis === 'x' && options.categories), 'a shaded range needs a numeric axis')
       const shade: ChartShade = { axis }
@@ -198,6 +215,7 @@ function parseChart(input: unknown) {
       if (ink !== undefined) shade.color = color(ink)
       if (opacity !== undefined) shade.opacity = within(opacity, 0.05, 1, 'the opacity of a shaded range')
       if (text !== undefined) shade.label = label(text)
+      if (hatch !== undefined) shade.hatch = readHatch(hatch)
       return shade
     })
   }
@@ -211,6 +229,12 @@ function parseChart(input: unknown) {
   }
   readScales(raw, options)
   check(Array.isArray(data.series) && data.series.length > 0 && data.series.length <= reportLimits.series, 'invalid series count')
+  for (const key of ['xReverse', 'yReverse', 'y2Reverse', 'showN'] as const) {
+    if (raw[key] === undefined) continue
+    check(typeof raw[key] === 'boolean', `${key} is true or false`)
+    options[key] = raw[key]
+  }
+  if (raw.split !== undefined) options.split = readSplit(raw.split)
   let count = 0, binned = 0
   if (raw.inset !== undefined) options.inset = readInset(raw.inset, options)
   if (raw.colorScale !== undefined) options.colorScale = readColorScale(raw.colorScale)
@@ -224,7 +248,7 @@ function parseChart(input: unknown) {
       if (options.categories) check(Number.isInteger(p[0]) && p[0] >= 0 && p[0] < options.categories.length, 'invalid category index')
       return [p[0], p[1]]
     })
-    const result: XYSeries = { ...readStyle(s), ...readMarker(s), points, ...readErrors(s, points.length, options), ...readLayers(s, points.length, view), ...readColours(s, points.length, view) }
+    const result: XYSeries = { ...readStyle(s), ...readMarker(s), points, ...readErrors(s, points.length, options), ...readLayers(s, points.length, view), ...readColours(s, points.length, view), ...readRows(s, points.length) }
     if (s.agreement !== undefined) {
       check((result.draw ?? (view === 'scatter' ? 'points' : '')) === 'points', 'limits of agreement need a series drawn as points')
       check(!options.xScale && !options.yScale && !result.axis, 'limits of agreement need linear axes on the left')
@@ -237,6 +261,10 @@ function parseChart(input: unknown) {
       check(Array.isArray(s.colors) && s.colors.length <= points.length, 'more colours than points')
       result.colors = s.colors.map(color)
     }
+    if (s.hatch !== undefined) {
+      result.hatch = readHatch(s.hatch)
+      check(view === 'bar' || result.band || isStacked(result, options), 'hatching needs bars, stacked areas or a band')
+    }
     return result
   })
   check(!series.some((s) => s.density) || !series.some((s) => s.colorValues), 'one chart has one colour scale. Put cells and coloured points in two panels')
@@ -244,6 +272,8 @@ function parseChart(input: unknown) {
   if (data.source !== undefined) spec.source = label(data.source)
   if (data.publication !== undefined) spec.publication = readPublication(data.publication, view)
   checkAxes(spec)
+  check(!options.split || !options.inset, 'a chart that is split into panels has no inset')
+  check(!options.showN || view !== 'bar' || series.some((s) => s.counts), 'the number of readings under bars needs counts, one for each bar')
   return { spec, domain: ranges(spec) }
 }
 
@@ -331,6 +361,7 @@ function checkAxes(spec: XYChart) {
 function readInset(value: unknown, o: XYChart['options']): Inset {
   const { chart, corner, width, height, outline } = record(value)
   check(record(record(chart).options).inset === undefined, 'an inset has no inset of its own')
+  check(record(record(chart).options).split === undefined, 'an inset is one chart, not a split one')
   const out: Inset = { chart: readXYChart(chart) }
   if (corner !== undefined) {
     check(fitBoxes.includes(corner as (typeof fitBoxes)[number]), 'an inset stands in a corner such as inside-top-left')
@@ -416,10 +447,27 @@ function readColours(s: Record<string, unknown>, count: number, view: string) {
   return out
 }
 
+/** What the data say about each point beside its place. */
+function readRows(s: Record<string, unknown>, count: number) {
+  const out: Pick<XYSeries, 'groups' | 'counts'> = {}
+  if (s.groups !== undefined) {
+    check(Array.isArray(s.groups) && s.groups.length === count, 'groups needs one entry for each point')
+    out.groups = s.groups.map((v) => (v === null || number(v) ? v : label(v)))
+  }
+  if (s.counts !== undefined) {
+    check(Array.isArray(s.counts) && s.counts.length === count, 'counts needs one entry for each point')
+    out.counts = s.counts.map((v) => {
+      check(v === null || (Number.isSafeInteger(v) && v >= 0), 'a count of readings is a whole number or null')
+      return v as number | null
+    })
+  }
+  return out
+}
+
 /** Whether a chart holds something that only the publication renderer draws. */
 export const needsPrint = ({ series, options: o }: XYChart): boolean =>
-  !!o.shades?.length || !!o.inset || !!o.xScale || !!o.yScale || !!o.annotations?.some((a) => a.color || a.dash !== undefined || !a.label.trim()) ||
-  series.some((s) => s.marker || s.open || s.xErrors || s.yErrors || s.fit || s.draw || s.order || s.lineWidthPt || s.markerSizePt || s.labels?.length || s.band || s.density || s.agreement || s.colorValues || s.axis || s.opacity) || (o.view === 'line' && !!o.stacked)
+  !!o.shades?.length || !!o.inset || !!o.split || !!o.showN || !!o.xReverse || !!o.yReverse || !!o.xScale || !!o.yScale || !!o.annotations?.some((a) => a.color || a.dash !== undefined || !a.label.trim()) ||
+  series.some((s) => s.marker || s.open || s.xErrors || s.yErrors || s.fit || s.draw || s.order || s.lineWidthPt || s.markerSizePt || s.labels?.length || s.band || s.density || s.agreement || s.colorValues || s.axis || s.opacity || s.hatch) || (o.view === 'line' && !!o.stacked)
 
 /** How a series is drawn when it does not say: as the view, and with points on a line that has a marker. */
 export const drawOf = (s: XYSeries, view: string): SeriesDraw => s.draw ?? (view === 'scatter' ? 'points' : s.marker ? 'both' : 'line')

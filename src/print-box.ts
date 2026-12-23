@@ -1,7 +1,7 @@
 /** Box plots for print, in one row or in groups side by side. */
 import type { Boxes } from './analysis.js'
 import { reach, type Axis } from './print-axes.js'
-import type { Entry, Frame } from './print-layout.js'
+import { corner4, type Entry, type Frame } from './print-layout.js'
 import type { Pen, Style } from './print-pen.js'
 import type { Publication } from './publication.js'
 import { reportColors } from './report-core.js'
@@ -25,7 +25,7 @@ export function boxFrame(a: Boxes, p: Publication, s: Style): Frame {
   const count = ({ boxes }: (typeof rows)[number]) => boxes.map((v) => v?.summary?.n ?? 0)
   const fixed = rows.map((v, value) => {
     const n = count(v)
-    return { value, label: v.label + (n.some(Boolean) ? ` (n\u00a0=\u00a0${n.join(', ')})` : ' (none)') }
+    return { value, label: v.label + (a.showN === false ? '' : n.some(Boolean) ? ` (n\u00a0=\u00a0${n.join(', ')})` : ' (none)') }
   })
   const n = rows.length
   const labels: Axis = { lo: -0.5, hi: n - 0.5, category: true, reverse: !upright, fixed, title: a.labelTitle }
@@ -34,7 +34,7 @@ export function boxFrame(a: Boxes, p: Publication, s: Style): Frame {
   const color = (g: number) => a.colors?.[g] ?? reportColors[g % reportColors.length]
   return {
     x: upright ? labels : values, y: upright ? values : labels, lanes: many,
-    shape: upright ? 1.5 : 10, entries: groups.map((label, g): Entry => ({ label, color: color(g), mark: 'fill', opacity: 0.45 })), grid: { x: on && !upright, y: on && upright },
+    shape: upright ? 1.5 : 10, entries: groups.map((label, g): Entry => ({ label, color: color(g), mark: 'fill', opacity: a.hatches?.[g] ? 1 : 0.45, ...(a.hatches?.[g] ? { hatch: a.hatches[g]! } : {}) })), grid: { x: on && !upright, y: on && upright },
     paint(b, pen: Pen) {
       const slot = (upright ? b.right - b.left : b.bottom - b.top) / n
       const half = groups.length ? Math.min(s.size * 1.5, (0.34 * slot) / many) : Math.min(s.size * 1.5, 0.3 * slot)
@@ -63,9 +63,13 @@ export function boxFrame(a: Boxes, p: Publication, s: Style): Frame {
         across(v.min, c, half * 0.5, s.rule)
         across(v.max, c, half * 0.5, s.rule)
         const top = Math.min(held(v.q1), held(v.q3)), span = Math.abs(held(v.q3) - held(v.q1))
-        const [fill, opacity] = groups.length ? [color(g), 0.45] : a.colors?.[0] ? [a.colors[0], 0.45] : [plain, 1]
-        if (upright) pen.rect(c - half, top, 2 * half, span, fill, opacity, s.ink)
-        else pen.rect(top, c - half, span, 2 * half, fill, opacity, s.ink)
+        const hatch = groups.length ? a.hatches?.[g] : a.hatches?.[0], own = groups.length ? color(g) : box.color ?? a.colors?.[0] ?? s.ink
+        const [fill, opacity] = groups.length ? [color(g), 0.45] : box.color ? [box.color, 0.45] : a.colors?.[0] ? [a.colors[0], 0.45] : [plain, 1]
+        const [l, t, w, h] = upright ? [c - half, top, 2 * half, span] : [top, c - half, span, 2 * half]
+        if (hatch) {
+          pen.hatched(corner4(l, t, w, h), own, hatch)
+          pen.rect(l, t, w, h, 'none', 1, s.ink)
+        } else pen.rect(l, t, w, h, fill, opacity, s.ink)
         across(v.median, c, half, s.rule * 2.2)
         for (const o of v.outliers ?? []) dot(o, c, s.ink, 'circle', true, { size: s.marker * 0.7 })
         if (v.mean !== undefined) dot(v.mean, c, s.ink, 'diamond', true, { size: s.marker * 0.9 })
