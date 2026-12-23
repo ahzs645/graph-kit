@@ -251,7 +251,7 @@ const figure = {
 - **Labels.** `panelLabel` on the grid advances over the panels. `title` on a panel prints beside its letter.
 - **Not in line.** Matrices, radars and stacked `panels` figures take the whole width of their column and keep their own margins.
 
-A grid holds up to 24 panels and 200,000 readings. `panelGrid([first, second], { columns: 2 })` joins figures you already have and moves their page settings to the grid. In the editor, **Put in a panel grid** does this, and each panel keeps its own fields. CSV files list the panels one after another.
+A grid holds up to 24 panels and 200,000 readings. `panelGrid([first, second], { columns: 2 })` joins figures you already have and moves their page settings to the grid. In the editor, **Put in a panel grid** under Data does this, and each panel keeps its own fields. CSV files list the panels one after another.
 
 ### Error bars and markers
 
@@ -357,7 +357,7 @@ Quartiles are interpolated linearly, as in numpy and type 7 of R. `whiskers` is 
 
 ### Figure check
 
-`checkFigure(figure)` lists what a reader, a reviewer or a printer may trip over, at the printed size. The editor keeps the same list under the preview while you edit.
+`checkFigure(figure)` lists what a reader, a reviewer or a printer may trip over, at the printed size. The editor shows how many there are under the drawing while you edit, and each finding leads to the setting that answers it.
 
 ```js
 checkFigure(figure, { minFontPt: 6, minLinePt: 0.5 })
@@ -423,8 +423,38 @@ import { blankChart } from '@ahzs645/graph-kit/editor'
 <ChartEditor initial={blankChart()} onApply={(chart, svg) => save(chart, svg)} />
 ```
 
+The drawing stays in view while the settings change. They stand beside it where the editor is at least 680 px wide, and
+below it where it is narrower. Its own width counts, not that of the window, so it fits a column or a dialog. The settings
+are in parts, and only those that suit the kind of figure are there:
+
+| Part | Holds |
+| --- | --- |
+| Data | Pasted measurements, chart files, the table of readings, an inset, and the way into a panel grid |
+| Series, Panels or Boxes | The chart type, and one series, panel or group at a time with its look, fit, colours and labels |
+| Axes | Titles, scales, limits, ticks, frame and grid |
+| Labels | Title, description, legend, reference lines, sloped lines and shaded ranges |
+| Style | The journal style, printed size and shape, type, lines and markers |
+| Check | The findings of the figure check, each with a button to its setting, and the limits of the check |
+| Export | PDF, SVG, PNG with its resolution, CSV and the chart file |
+
+For a panel grid or a chart with an inset, **Settings for** chooses between the whole figure and one of its charts. **Undo**
+and **Redo** take changes back and forth, **Reset chart** included. While a setting is wrong, the last drawing stays and the
+reason stands below the field.
+
 Pass `toolbar={(figure, change) => ...}` to add your own controls under the preview. It gets the figure
 as edited so far.
+
+The editor takes its text colour and typeface from the page. Set these properties on any element around it to fit it to
+yours. Without them the colours follow the text colour, on light and dark pages alike.
+
+| Property | Meaning |
+| --- | --- |
+| `--gk-text`, `--gk-muted`, `--gk-danger`, `--gk-warning` | Text, notes, removals and problems, and notices |
+| `--gk-edge`, `--gk-line` | Edges of controls, which need a contrast of 3 to 1, and lines between sections |
+| `--gk-field`, `--gk-hover`, `--gk-chosen` | Backgrounds of a field, of a button under the pointer and of the chosen entry |
+| `--gk-accent`, `--gk-on-accent`, `--gk-focus` | The main button and the chosen part, the text on it, and the ring around the control in use |
+| `--gk-radius`, `--gk-control-height`, `--gk-font-size` | 6px, 34px and 14px by default |
+| `--gk-sticky-top` | How far below the top of the scrolling area the drawing stops, for a host with a fixed header |
 
 For existing dialogs use the controlled `ChartStyleFields`, `ChartSeriesFields` and `PublicationFields`
 with `chart` and `onChange`, or `AnalysisFields` with `figure` and `change` for the other kinds. `OpenChart` accepts a version 1 XY chart or a
@@ -512,7 +542,7 @@ pngWithDpi(png, 600)                                      // store a resolution 
 
 `svgToPdf` needs no library. It draws the renderer's own SVG with lines, areas and real text, and stops with an error at anything it does not know. Pass an array for several pages. `fonts` are the bytes of TrueType files (`.ttf`). The glyphs in use are embedded, and the text can be searched and copied. A missing bold or italic face is made from the regular one. **Without `fonts` the PDF names Helvetica, Times or Courier and does not embed them.** Every reader shows such a file, but many journals refuse it, and characters outside Western European, Greek and common mathematical signs are an error. OpenType fonts with PostScript outlines (`.otf`), kerning, right-to-left scripts, CMYK colour and PDF/A are not supported.
 
-The editor's buttons use these. Its PDF has the size of the figure, its SVG has millimetres, and its PNG has 300, 600 or 1000 dpi. A PNG is limited to 8192 pixels a side and 32 million in all, and the editor says which resolution fits. Pass `pdfFonts` to embed fonts in its PDF. `renderChartSvg` itself still writes its size in pixels, with the millimetres in `data-width-mm` and `data-height-mm`, because applications read them. A chart without a printed width keeps its screen size, at 0.75 pt for a pixel.
+The editor's Export part uses these. Its PDF has the size of the figure, its SVG has millimetres, and its PNG has 300, 600 or 1000 dpi. A PNG is limited to 8192 pixels a side and 32 million in all, and the editor says which resolution fits. Pass `pdfFonts` to embed fonts in its PDF. `renderChartSvg` itself still writes its size in pixels, with the millimetres in `data-width-mm` and `data-height-mm`, because applications read them. A chart without a printed width keeps its screen size, at 0.75 pt for a pixel.
 
 Supply the editor's `writePdf` callback to use your application's font and PDF engine instead. It receives ordered SVG pages from `printPages` in `@ahzs645/graph-kit/print`. Pass a custom `pages` callback when using branded fonts. Boxes and matrix tiles repeat the global scale. The `vectorPdf` helper arranges pages on letter paper and accepts a host SVG drawing function. Only send artwork generated by a trusted renderer to a PDF engine.
 
