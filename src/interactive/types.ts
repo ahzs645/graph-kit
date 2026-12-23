@@ -89,7 +89,8 @@ export interface AxisStyle {
 export interface SeriesStyle extends ChartSeries {
   axis?: 'left' | 'right'
   kind?: 'line' | 'bar'
-  colorFor?: (value: number) => string
+  /** The row tells, for example, a forecast from an observation. */
+  colorFor?: (value: number, row: TimelineRow) => string
   strokeWidth?: number
   /** Fade a line that is context for another. */
   opacity?: number

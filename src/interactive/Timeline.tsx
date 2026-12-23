@@ -152,7 +152,7 @@ export function Timeline(props: TimelineProps) {
                     {...rect}
                     y={scale(0)}
                     height={scale(v) - scale(0)}
-                    fill={item.colorFor?.(v) ?? item.color}
+                    fill={item.colorFor?.(v, model.visible[i]) ?? item.color}
                   />
                 )
               })}
@@ -242,7 +242,7 @@ export function Timeline(props: TimelineProps) {
           const v = rows[active][item.id]
           if (item.kind === 'bar' || !valid(v)) return []
           const cy = (item.axis === 'right' && rightY ? rightY : y)(v)
-          return cy < top || cy > bottom ? [] : [{ id: item.id, cy, color: item.colorFor?.(v) ?? item.color }]
+          return cy < top || cy > bottom ? [] : [{ id: item.id, cy, color: item.colorFor?.(v, rows[active]) ?? item.color }]
         })
   function hit(e: PointerEvent<SVGSVGElement>) {
     const { x: px, y: py } = localPointer(e, width, height - (onRange ? 32 : 0))
@@ -547,7 +547,7 @@ export function Timeline(props: TimelineProps) {
                   const v = rows[active][item.id]
                   return (
                     <div key={item.id}>
-                      <span aria-hidden style={{ color: valid(v) ? (item.colorFor?.(v) ?? item.color) : item.color }}>
+                      <span aria-hidden style={{ color: valid(v) ? (item.colorFor?.(v, rows[active]) ?? item.color) : item.color }}>
                         ●{' '}
                       </span>
                       {item.label}{' '}
