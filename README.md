@@ -486,6 +486,17 @@ cells, summaries or radar values. See `test/analysis.test.mjs` for examples.
 
 Use `openFigure(text)` from `editor` for named GraphKit assets or raw charts. The shared React editor accepts a `Figure`. It exposes presentation controls and a paged table for analysis data. Changes to the units label do not convert measurements. Set `marksOnly` on a panel trace for independent observations and interval whiskers.
 
+### Starting a chart
+
+A new chart in the editor (`blankChart()` as `initial`) begins with the question **What kind of chart?** and a picture of each kind. Each starts with made-up data. `chartExamples()` in `@ahzs645/graph-kit/examples` returns the same list. As long as a figure holds data of an example, the editor says so and `checkFigure` reports the problem `example`.
+
+A host can pass more to the editor:
+
+- `charts`: other charts of the document, as `{ name, figure }`. They can be added as panels of a grid.
+- `checkOptions`: the journal's limits for the figure check, such as `{ minFontPt: 7, widthsMm: [90, 190] }`.
+- `pngDpi`: the resolution a PNG starts with.
+- `pdfFonts`: TrueType fonts for the PDF, or a function that loads them when a PDF is made.
+
 ### Files at the printed size
 
 ```js

@@ -1,7 +1,8 @@
 import { useState, type ReactNode } from 'react'
-import { gridLimits, type Grid, type GridPanel, type PlainFigure } from '../analysis.js'
+import { gridLimits, panelGrid, type Grid, type GridPanel, type PlainFigure } from '../analysis.js'
 import { plainText } from '../rich-text.js'
 import { blankChart } from '../editor.js'
+import type { Figure } from '../report.js'
 
 /** A short name for a panel in lists. */
 export function panelName({ title, figure }: GridPanel, i: number) {
@@ -10,13 +11,20 @@ export function panelName({ title, figure }: GridPanel, i: number) {
   return `Panel ${i + 1} · ${plainText(String(own))}`
 }
 
+/** A chart the host can add as a panel. */
+export interface NamedChart {
+  name: string
+  figure: Figure
+}
+
 /** The arrangement of a panel grid, and the fields of one panel at a time. The host of this component supplies those. */
-export function GridFields({ grid, change, open, fields }: {
+export function GridFields({ grid, change, open, fields, charts = [] }: {
   grid: Grid
   change: (grid: Grid) => void
   /** A control that opens a chart file and hands over its figure. */
   open: (add: (figure: PlainFigure) => void) => ReactNode
   fields: (figure: PlainFigure, change: (figure: PlainFigure) => void) => ReactNode
+  charts?: readonly NamedChart[]
 }) {
   const [chosen, choose] = useState(0)
   const { panels } = grid
@@ -34,6 +42,13 @@ export function GridFields({ grid, change, open, fields }: {
   }
   const add = (figure: PlainFigure) => {
     set({ panels: [...panels, { figure }] })
+    choose(panels.length)
+  }
+  // A grid cannot hold a grid, so its panels are added one by one.
+  const fits = charts.filter(({ figure: f }) => panels.length + (f.kind === 'grid' ? f.panels.length : 1) <= gridLimits.panels)
+  const addChart = ({ figure }: NamedChart) => {
+    const own = figure.kind === 'grid' ? figure.panels.map(({ span: _, ...p }) => p) : panelGrid([figure]).panels
+    set({ panels: [...panels, ...own] })
     choose(panels.length)
   }
   const button = (name: string, action: () => void, disabled = false) => (
@@ -130,6 +145,19 @@ export function GridFields({ grid, change, open, fields }: {
           {button('Remove panel', () => set({ panels: panels.filter((_, i) => i !== at) }), panels.length === 1)}
         </div>
         {!full && open(add)}
+        {!!fits.length && (
+          <label>
+            Add another chart as a panel
+            <select value="" onChange={(e) => { const chart = fits[Number(e.target.value)]; if (e.target.value && chart) addChart(chart) }}>
+              <option value="">Choose a chart</option>
+              {fits.map((c, i) => (
+                <option key={i} value={i}>
+                  {c.name}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
         <div key={at} style={{ borderLeft: '3px solid color-mix(in srgb,currentColor 25%,transparent)', paddingLeft: '.7rem', marginTop: '.8rem' }}>
           {fields(panel.figure, (figure) => edit(at, { figure }))}
         </div>

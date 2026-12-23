@@ -370,6 +370,11 @@ export function figureFindings(figure: Source, options: CheckOptions, font?: Rep
   const height = pen.height
   const out = [...pen.found, ...pageFindings(pen.texts, pen.thin, pen.s.width, height, options, sized)]
   if (!sized) out.push({ rule: 'size', level: 'advice', message: `The figure has no printed width, and would take ${Math.round(widthMm)} mm. Choose the journal style or set a width, to check text and lines at that size.` })
+  const widths = [...(options.widthsMm ?? [])].sort((a, b) => a - b), most = widths[widths.length - 1]
+  if (sized && widths.length && !widths.some((w) => Math.abs(w - widthMm) < 0.5)) {
+    const wide = widthMm > most, own = Number(widthMm.toFixed(1))
+    out.push({ rule: 'size', level: wide ? 'problem' : 'advice', message: `The figure prints ${own} mm wide, and the journal's columns are ${widths.join(' and ')} mm. ${wide ? 'It will be made smaller, and its text with it.' : 'It may be scaled to fit.'} Set one of these widths.` })
+  }
   return sortFindings(out)
 }
 function compose(figure: Source, font?: ReportFont) {

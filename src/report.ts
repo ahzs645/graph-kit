@@ -6,6 +6,7 @@ export { gridLimits, panelGrid } from './analysis.js'
 export type { AnalysisFigure, Grid, GridPanel, PlainFigure, Panels, Trace, Panel, Matrix, Boxes, Bins, Radar } from './analysis.js'
 export { analysisArtwork } from './analysis-svg.js'
 export { profileCursor } from './profile.js'
+import { hasExampleData } from './examples.js'
 import { figureFindings, publicationArtwork, printed } from './publication-svg.js'
 import { check, number, record, type ReportFont } from './report-core.js'
 import { readDistribution, renderDistributionSvg, type DistributionChart } from './report-distribution.js'
@@ -73,7 +74,9 @@ export function checkFigure(input: unknown, options: CheckOptions = {}, font?: R
     const v = options[key]
     check(v === undefined || (number(v) && v > 0 && v <= most), `${key} is above 0 and up to ${most}`)
   }
-  return figureFindings(readFigure(input), options, font)
+  check(options.widthsMm === undefined || (Array.isArray(options.widthsMm) && options.widthsMm.length <= 10 && options.widthsMm.every((w) => number(w) && w > 0 && w <= 1000)), 'widthsMm lists up to 10 widths of up to 1000 mm')
+  const figure = readFigure(input), found = figureFindings(figure, options, font)
+  return hasExampleData(figure) ? [{ rule: 'example', level: 'problem', message: 'The figure still shows made-up example data. Paste your own measurements in its place.' }, ...found] : found
 }
 
 export function svgDataUrl(svg: string): string {

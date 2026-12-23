@@ -40,8 +40,11 @@ import { rasterizeSvg } from '../report-browser.js'
 import { pageSettings, panelGrid, type PlainFigure } from '../report.js'
 import { Check, Choice, Colour, Dash, Num, Position, Text } from './fields.js'
 import { sizedSvg, svgToPdf, type PdfFonts } from '../report-export.js'
+import { hasExampleData } from '../examples.js'
+import { ChartPicker } from './ChartPicker.js'
+import type { CheckOptions } from '../report-check.js'
 import { FigureCheck } from './FigureCheck.js'
-import { GridFields, panelName } from './GridFields.js'
+import { type NamedChart, GridFields, panelName } from './GridFields.js'
 import { BoxFields, PasteBoxes } from './BoxFields.js'
 import { AgreementFields, ColourFields, ScaleFields, SeriesLayerFields, ShadeFields } from './LayerFields.js'
 
@@ -49,6 +52,9 @@ type Editable = { chart: XYChart; onChange: (chart: XYChart) => void }
 const styles = `
 .gk-editor{font:inherit;font-size:14px;line-height:1.45;text-align:left;min-width:0;color:inherit}
 .gk-editor *{box-sizing:border-box}
+.gk-editor .gk-kinds{display:grid;grid-template-columns:repeat(auto-fill,minmax(9.5rem,1fr));gap:.6rem;margin:.6rem 0}
+.gk-editor .gk-kinds button{display:flex;flex-direction:column;gap:.4rem;padding:.5rem;text-align:left;font-weight:400;height:auto}
+.gk-editor .gk-kinds img{width:100%;height:6.5rem;object-fit:contain;background:#fff;border-radius:3px}
 .gk-editor .gk-row{display:flex;flex-wrap:wrap;align-items:end;gap:.55rem;margin:.6rem 0}
 .gk-editor label{display:grid;flex:1 1 8rem;gap:.24rem;font-size:.88em;min-width:0}
 .gk-editor :is(input,select,textarea,button){color:inherit;background:transparent;font:inherit;border:1px solid currentColor;border-color:color-mix(in srgb,currentColor 32%,transparent);border-radius:.4rem;padding:.42rem .55rem;max-width:100%;min-width:0}
@@ -842,6 +848,7 @@ function download(name: string, blob: Blob) {
 }
 
 /** Host owns the modal and persistence. SVG, PNG and host insertions all use the preview's artwork. */
+export type { NamedChart } from './GridFields.js'
 export function ChartEditor({
   initial,
   render = renderChartSvg,
@@ -851,6 +858,9 @@ export function ChartEditor({
   applyLabel = 'Apply chart',
   writePdf,
   pdfFonts,
+  checkOptions,
+  pngDpi = 600,
+  charts,
   pages = printPages,
   toolbar,
 }: {
@@ -861,7 +871,13 @@ export function ChartEditor({
   /** Writes the PDF in place of GraphKit, for a host with its own pages. */
   writePdf?: WritePdf
   /** TrueType fonts to embed in the PDF. Without them it names Helvetica, Times or Courier. */
-  pdfFonts?: PdfFonts
+  pdfFonts?: PdfFonts | (() => Promise<PdfFonts>)
+  /** The journal's limits for the figure check. */
+  checkOptions?: CheckOptions
+  /** The resolution a PNG starts with. */
+  pngDpi?: number
+  /** Other charts of the document, which can become panels of a grid. */
+  charts?: readonly NamedChart[]
   pages?: (figure: Figure) => FigurePage[]
   render?: (chart: Figure) => string
   palette?: readonly string[]
@@ -872,7 +888,7 @@ export function ChartEditor({
   const [chart, setChart] = useState(initial)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
-  const [dpi, setDpi] = useState(600)
+  const [dpi, setDpi] = useState(pngDpi)
   const plot = useMemo(() => {
     if (chart.kind === 'xy' && !chart.series.length) return { error: 'Paste measurements or open a chart file.' }
     const empty = chart.kind === 'grid' ? chart.panels.findIndex(({ figure: f }) => f.kind === 'xy' && !f.series.length) : -1
@@ -915,7 +931,8 @@ export function ChartEditor({
             {!writePdf && !pdfFonts && '. The PDF uses a standard font without embedding it, which some journals refuse.'}
           </p>
         )}
-        {plot.error && <p role="status">{plot.error}</p>}
+        {chart.kind === 'xy' && !chart.series.length ? <ChartPicker choose={setChart} /> : plot.error && <p role="status">{plot.error}</p>}
+        {spec && hasExampleData(spec) && <p role="status">This chart shows made-up data. Paste your own under Data and chart files.</p>}
         {toolbar?.(chart, setChart)}
         <div className="gk-row">
           {spec && svg && (
@@ -927,7 +944,7 @@ export function ChartEditor({
                       fileName + '.pdf',
                       writePdf
                         ? await writePdf(pages(spec))
-                        : new Blob([(await svgToPdf(pages(spec).map((p) => p.svg), { fonts: pdfFonts })) as BlobPart], { type: 'application/pdf' }),
+                        : new Blob([(await svgToPdf(pages(spec).map((p) => p.svg), { fonts: typeof pdfFonts === 'function' ? await pdfFonts() : pdfFonts })) as BlobPart], { type: 'application/pdf' }),
                     ),
                   )
                 }
@@ -991,13 +1008,13 @@ export function ChartEditor({
         </div>
         {printed && (
           <div className="gk-row">
-            <Choice name="PNG resolution" value={String(dpi)} set={(v) => setDpi(Number(v))} choices={[['300', '300 dpi'], ['600', '600 dpi'], ['1000', '1000 dpi']]} />
+            <Choice name="PNG resolution" value={String(dpi)} set={(v) => setDpi(Number(v))} choices={[...new Set([300, 600, 1000, pngDpi])].sort((a, b) => a - b).map((v) => [String(v), v + ' dpi'] as const)} />
           </div>
         )}
         {error && <p role="alert">{error}</p>}
-        {spec && <FigureCheck figure={spec} />}
+        {spec && <FigureCheck figure={spec} options={checkOptions} />}
         {chart.source && <p>Source · {chart.source}</p>}
-        <FigureFields figure={chart} change={setChart} palette={palette} open={initial.kind === 'xy' && !initial.series.length} />
+        <FigureFields figure={chart} change={setChart} palette={palette} charts={charts} open={initial.kind === 'xy' && !initial.series.length} />
         {chart.kind !== 'grid' && (chart.kind !== 'xy' || !!chart.series.length) && (
           <div className="gk-row">
             <Button action={() => setChart(panelGrid([chart], { columns: 2, ...(chart.publication?.preset ? {} : { publication: { preset: 'journal' } }) }))}>
@@ -1012,7 +1029,7 @@ export function ChartEditor({
 }
 
 /** Every field of a figure, as the editor shows them. A panel of a grid leaves the settings of the page to the grid. */
-export function FigureFields({ figure, change, palette, page, open, inset }: {
+export function FigureFields({ figure, change, palette, page, open, inset, charts }: {
   figure: Figure
   change: (figure: Figure) => void
   palette?: readonly string[]
@@ -1020,6 +1037,7 @@ export function FigureFields({ figure, change, palette, page, open, inset }: {
   open?: boolean
   /** The figure is the inset of another. */
   inset?: boolean
+  charts?: readonly NamedChart[]
 }) {
   return (
     <>
@@ -1044,7 +1062,7 @@ export function FigureFields({ figure, change, palette, page, open, inset }: {
           {!inset && !!figure.series.length && <InsetFields chart={figure} change={change} palette={palette} />}
         </>
       ) : (
-        <AnalysisFields figure={figure} change={change} palette={palette} />
+        <AnalysisFields figure={figure} change={change} palette={palette} charts={charts} />
       )}
       <PublicationFields chart={figure} onChange={change} page={page} />
     </>
@@ -1091,7 +1109,7 @@ function InsetFields({ chart, change, palette }: { chart: XYChart; change: (char
 }
 
 /** Edit presentation separately from observations, ranges, counts and weights. */
-export function AnalysisFields({ figure: f, change, palette }: { figure: Exclude<Figure, XYChart>; change: (v: Figure) => void; palette?: readonly string[] }) {
+export function AnalysisFields({ figure: f, change, palette, charts }: { figure: Exclude<Figure, XYChart>; change: (v: Figure) => void; palette?: readonly string[]; charts?: readonly NamedChart[] }) {
   const input = (name: string, value: string | undefined, edit: (v: string) => void) => (
     <label>
       {name}
@@ -1109,6 +1127,7 @@ export function AnalysisFields({ figure: f, change, palette }: { figure: Exclude
         <GridFields
           grid={f}
           change={change}
+          charts={charts}
           open={(add) => <OpenChart title="Add a panel from chart JSON" onChange={add} onFigure={(v) => add(v as PlainFigure)} />}
           fields={(figure, edit) => <FigureFields page={f.publication ?? {}} figure={figure} change={(v) => edit(v as PlainFigure)} palette={palette} />}
         />

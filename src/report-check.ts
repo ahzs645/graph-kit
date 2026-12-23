@@ -3,7 +3,7 @@ import type { Entry } from './print-layout.js'
 import type { TextMark } from './print-pen.js'
 import { plainText } from './rich-text.js'
 
-export const checkRules = ['text-size', 'text-squeezed', 'line-width', 'overlap', 'cut', 'outside', 'error-bars', 'unequal-axes', 'axis-title', 'unit', 'legend', 'colour-blind', 'grey', 'faint', 'crowded', 'few-readings', 'whiskers', 'size'] as const
+export const checkRules = ['example', 'text-size', 'text-squeezed', 'line-width', 'overlap', 'cut', 'outside', 'error-bars', 'unequal-axes', 'axis-title', 'unit', 'legend', 'colour-blind', 'grey', 'faint', 'crowded', 'few-readings', 'whiskers', 'size'] as const
 export type CheckRule = (typeof checkRules)[number]
 export interface Finding {
   rule: CheckRule
@@ -18,6 +18,8 @@ export interface CheckOptions {
   minFontPt?: number
   /** Thinnest line in points, 0.5 by default. */
   minLinePt?: number
+  /** Column widths of the journal in millimetres. A figure should have one of them. */
+  widthsMm?: readonly number[]
 }
 
 type Rgb = [number, number, number]
