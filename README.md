@@ -226,6 +226,33 @@ const svg = renderChartSvg({
 
 The width suggestions are starting points. Check your journal's own instructions. PNG files from the editor, and from `rasterizeSvg` without a pixel width, are 600 dots per inch at the printed width.
 
+### Panel grids
+
+A `grid` puts figures of any kind side by side and under each other and prints them as one. Their plot areas line up, whatever room the labels of each take.
+
+```ts
+const figure = {
+  kind: 'grid', version: 1, options: { title: '' }, columns: 2, shareY: true, legend: 'bottom',
+  panels: [{ figure: before }, { figure: after, title: 'Corrected' }],
+  publication: { preset: 'journal', widthMm: 170, panelLabel: '(a)' },
+}
+```
+
+| Setting | Meaning |
+| --- | --- |
+| `columns` | 1 to 6. Panels fill the rows from the left. `span` on a panel makes it wider |
+| `widths` | Plot areas are equally wide. `[2, 1]` sets proportions. `'match'` makes shaped plots of the first row equally tall, such as a 1.6 : 1 panel beside a 1 : 1 one |
+| `gapMm` | Space between panels, 3 mm by default |
+| `shareX`, `shareY` | One range for each column, or row, printed on the outer panels alone. Titles, scales and groups have to agree. Equal axes keep one range for X and Y, so the ranges tied to them widen together |
+| `legend` | `each`, or one legend `top`, `bottom` or `right` with every distinct entry |
+
+- **What the page decides.** The grid's `publication` sets the style, width, type size, typeface and title for all panels. A panel's own `publication` sets its shape, reference lines, marker and line sizes, legend and height.
+- **Heights.** A panel's own aspect settles its height, 1:1 included. A free panel fills its row. `heightMm` on the grid is shared among rows without a shape.
+- **Labels.** `panelLabel` on the grid advances over the panels. `title` on a panel prints beside its letter.
+- **Not in line.** Matrices, radars and stacked `panels` figures take the whole width of their column and keep their own margins.
+
+A grid holds up to 24 panels and 200,000 readings. `panelGrid([first, second], { columns: 2 })` joins figures you already have and moves their page settings to the grid. In the editor, **Put in a panel grid** does this, and each panel keeps its own fields. CSV files list the panels one after another.
+
 ### Error bars and markers
 
 An XY series takes `yErrors` and `xErrors` with one entry for each point: a distance either side, a pair `[below, above]`, or null for none. Automatic ranges include them. They work on lines, scatter plots and, for Y, on bars that stand side by side. In a panels figure use `band`, `range` and `marksOnly` for Y intervals. CSV and the data table give the lower and upper ends. In the editor, paste a third column for the Y error, or four columns for X, Y, X error and Y error.
@@ -340,7 +367,8 @@ a shared indicator. Keep application selection and map state in the host.
 
 Other kinds are `histogram` (contiguous bins with separate counts below, above
 and missing), `box` (five-number summaries with sample sizes), `matrix` (labelled
-rows and columns) and `radar` (normalized values and optional signed weights).
+rows and columns), `radar` (normalized values and optional signed weights) and
+`grid` (a page of other figures).
 Compute statistics and normalization in the producer. Use null for missing
 cells, summaries or radar values. See `test/analysis.test.mjs` for examples.
 

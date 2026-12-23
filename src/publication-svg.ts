@@ -1,13 +1,14 @@
 /** Artwork for a printed page. One point is one SVG unit, so type and line sizes hold at the printed width.
  * Every kind of figure is described as panels with two axes and drawn by the same code. */
-import type { Boxes, Bins, Extent, Matrix, Panels, Radar } from './analysis.js'
+import type { Boxes, Bins, Extent, Grid, Matrix, Panels, PlainFigure, Radar } from './analysis.js'
 import { gradeBar, limits, traceRuns } from './analysis-svg.js'
 import { numbers, reach, together, type Axis, type Reach } from './print-axes.js'
+import { layoutGrid } from './print-grid.js'
 import { drawLegend, heading, layout, legendRows, source, type Entry, type Frame } from './print-layout.js'
 import { paper, Pen, place, pt, styleOf, uprights, whisker, type Source, type Style } from './print-pen.js'
 import { referenceLines, xyFrame } from './print-xy.js'
 import type { PlotArea } from './profile.js'
-import { isPublication, publicationTarget, type Publication } from './publication.js'
+import { isPublication, pageSettings, publicationTarget, type Publication } from './publication.js'
 import { check, escape, niceRange, type Point, type ReportFont } from './report-core.js'
 import { project, type DistributionChart } from './report-distribution.js'
 import { textWidth, wrapText, type Type } from './report-text.js'
@@ -299,33 +300,88 @@ function radarArt(a: Radar, p: Publication, s: Style, pen: Pen) {
 
 /** Whether this renderer draws a figure: it has settings for print, or marks that only this renderer has. */
 export const printed = (figure: Source): boolean =>
-  isPublication(figure.publication) ||
+  isPublication(figure.publication) || figure.kind === 'grid' ||
   (figure.kind === 'xy' && figure.series.some((s) => s.marker || s.open || s.xErrors || s.yErrors || s.fit)) ||
   (figure.kind === 'panels' && figure.panels.some((q) => q.series.some((s) => s.marker || s.open)))
 
-/** Draw a validated figure at its printed size. The SVG says how wide it is in millimetres, and its plain
- * width and height are the same size in CSS pixels. */
-export function publicationArtwork(figure: Source, font?: ReportFont) {
-  const p = figure.publication ?? {}
+/** The style of a figure, with the place its own options give the legend. */
+function styled(figure: PlainFigure, p: Publication): Style {
   const s = styleOf(figure, p)
   // A chart that hides its own legend keeps it hidden, and on screen settings the chart's own place is used.
   if (!p.legend && 'legend' in figure.options) {
     const own = figure.options.legend
     if (own === 'none' || p.preset !== 'journal') s.legend = own
   } else if (!p.legend && p.preset !== 'journal' && figure.kind !== 'xy') s.legend = 'top'
+  return s
+}
+function framesOf(figure: Exclude<PlainFigure, Matrix | Radar>, p: Publication, s: Style, pen: Pen): Frame[] {
+  return figure.kind === 'xy' ? [xyFrame(figure, p, s, pen)]
+    : figure.kind === 'distribution' ? [distributionFrame(figure, p, s, pen)]
+    : figure.kind === 'panels' ? panelFrames(figure, p, s, pen)
+    : figure.kind === 'histogram' ? [histogramFrame(figure, p, s)] : [boxFrame(figure, p, s)]
+}
+
+function gridArt(grid: Grid, p: Publication, s: Style, type: Type) {
+  return layoutGrid(grid, p, s, type, (figure, limits) => {
+    const { heightMm: _h, panelLabel: _l, ...page } = p
+    const own: Publication = { ...page, ...figure.publication }
+    for (const key of pageSettings) {
+      delete own[key]
+      if (p[key] !== undefined) Object.assign(own, { [key]: p[key] })
+    }
+    delete own.panelLabel
+    own.showTitle = false
+    const { size, titleSize, family } = s
+    const style: Style = { ...styled(figure, own), width: s.width, size, titleSize, family }
+    if (grid.legend && grid.legend !== 'each') Object.assign(style, { shared: true, legend: 'auto' })
+    const pen = new Pen(style, type)
+    const art = { p: own, s: style }
+    if (figure.kind === 'matrix' || figure.kind === 'radar' || (figure.kind === 'panels' && figure.panels.length > 1))
+      return { ...art, block(width) {
+        const page = { ...style, width, height: own.heightMm === undefined ? undefined : pt(own.heightMm) }
+        const pen = new Pen(page, type)
+        if (figure.kind === 'matrix') return { pen, height: matrixArt(figure, own, page, pen) }
+        if (figure.kind === 'radar') return { pen, height: radarArt(figure, own, page, pen) }
+        return layout(framesOf(figure, own, page, pen), figure, own, page, type)
+      } }
+    const [frame] = framesOf(withLimits(figure, limits), own, style, pen)
+    // Counts and summaries take their range from the figure, so a shared one is set on the axis.
+    for (const side of ['x', 'y'] as const) {
+      const range = limits?.[side], axis = frame[side]
+      if (!range || axis.category || (axis.lo === range[0] && axis.hi === range[1])) continue
+      axis.lo = range[0]
+      axis.hi = range[1]
+      if (figure.kind === 'distribution' && side === 'y') axis.fixed = undefined
+    }
+    return { ...art, frame }
+  })
+}
+/** The figure at the limits it shares with its neighbours. */
+function withLimits<F extends PlainFigure>(figure: F, limits: { x?: Extent; y?: Extent } = {}): F {
+  const { x, y } = limits
+  if (figure.kind === 'panels') return { ...figure, ...(x ? { domain: x } : {}), ...(y ? { panels: figure.panels.map((q) => ({ ...q, domain: y })) } : {}) }
+  if (figure.kind !== 'xy') return figure
+  const [across, up] = figure.options.horizontal ? [y, x] : [x, y]
+  return { ...figure, options: {
+    ...figure.options,
+    ...(across && !figure.options.categories ? { xMin: across[0], xMax: across[1] } : {}),
+    ...(up ? { yMin: up[0], yMax: up[1] } : {}),
+  } }
+}
+
+/** Draw a validated figure at its printed size. The SVG says how wide it is in millimetres, and its plain
+ * width and height are the same size in CSS pixels. */
+export function publicationArtwork(figure: Source, font?: ReportFont) {
+  const p = figure.publication ?? {}
+  const s = figure.kind === 'grid' ? styleOf(figure, p) : styled(figure, p)
   const type: Type = { size: s.size, family: s.family, font }
   let pen = new Pen(s, type)
   let height: number
   let plots: PlotArea[] = []
   if (figure.kind === 'matrix') height = matrixArt(figure, p, s, pen)
   else if (figure.kind === 'radar') height = radarArt(figure, p, s, pen)
-  else {
-    const frames = figure.kind === 'xy' ? [xyFrame(figure, p, s, pen)]
-      : figure.kind === 'distribution' ? [distributionFrame(figure, p, s, pen)]
-      : figure.kind === 'panels' ? panelFrames(figure, p, s, pen)
-      : figure.kind === 'histogram' ? [histogramFrame(figure, p, s)] : [boxFrame(figure, p, s)]
-    ;({ pen, plots, height } = layout(frames, figure, p, s, type))
-  }
+  else if (figure.kind === 'grid') ({ pen, height } = gridArt(figure, p, s, type))
+  else ({ pen, plots, height } = layout(framesOf(figure, p, s, pen), figure, p, s, type))
   // Whole CSS pixels for hosts that read the size from the tag. The view box takes up the rounding.
   const wide = Math.round((s.width * 96) / 72)
   const tall = Math.ceil((height * wide) / s.width - 1e-6)
@@ -334,7 +390,7 @@ export function publicationArtwork(figure: Source, font?: ReportFont) {
   const mm = (points: number) => Number(((points * 25.4) / 72).toFixed(2))
   const o = figure.options
   const name = o.title || (figure.kind === 'xy' ? [figure.options.yLabel, figure.options.xLabel].filter(Boolean).join(' vs ') : '') || o.description || publicationTarget(figure)
-  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${wide}" height="${tall}" viewBox="0 0 ${place(s.width)} ${place(viewHeight)}"${isPublication(p) ? ` data-width-mm="${mm(s.width)}" data-height-mm="${mm(viewHeight)}"` : ''} role="img">` +
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${wide}" height="${tall}" viewBox="0 0 ${place(s.width)} ${place(viewHeight)}"${isPublication(p) || figure.kind === 'grid' ? ` data-width-mm="${mm(s.width)}" data-height-mm="${mm(viewHeight)}"` : ''} role="img">` +
     `<title>${escape(plainText(name))}</title>${o.description ? `<desc>${escape(o.description)}</desc>` : ''}` +
     `<rect width="100%" height="100%" fill="${paper}"/><g font-family="${escape(s.family)}">${pen.parts.join('')}</g></svg>`
   return { svg, width: wide, height: tall, widthMm: mm(s.width), heightMm: mm(viewHeight), plots }

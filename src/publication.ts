@@ -67,6 +67,7 @@ export type PublicationTarget =
   | 'box'
   | 'matrix'
   | 'radar'
+  | 'grid'
 export interface PublicationChoice {
   value: string
   label: string
@@ -100,7 +101,9 @@ export interface PublicationField {
 
 const continuous = ['line', 'scatter', 'panels'] as const
 const framed = ['line', 'scatter', 'bar', 'distribution', 'panels', 'histogram', 'box'] as const
-const every = [...framed, 'matrix', 'radar'] as const
+const every = [...framed, 'matrix', 'radar', 'grid'] as const
+/** Printed width of a panel grid without one of its own. */
+export const gridWidthMm = 180
 const both = <T>(value: T) => ({ screen: value, journal: value })
 const pick = (...entries: [value: string, label: string][]): PublicationChoice[] =>
   entries.map(([value, label]) => ({ value, label }))
@@ -128,7 +131,7 @@ export const publicationFields: readonly PublicationField[] = [
   },
   {
     key: 'heightMm', label: 'Printed height', group: 'page', control: 'number', unit: 'mm', min: 30, max: 600, step: 0.1,
-    appliesTo: framed, default: both(null), help: 'Only for the free shape. Other shapes set the height themselves.',
+    appliesTo: [...framed, 'grid'], default: both(null), help: 'Only for the free shape. Other shapes set the height themselves.',
   },
   {
     key: 'aspect', label: 'Shape', group: 'shape', control: 'aspect', min: 0.2, max: 5, step: 0.05,
@@ -155,32 +158,32 @@ export const publicationFields: readonly PublicationField[] = [
   },
   {
     key: 'lineWidthPt', label: 'Line width', group: 'style', control: 'number', unit: 'pt', min: 0.5, max: 6, step: 0.25,
-    appliesTo: [...framed, 'radar'], default: { screen: 1.5, journal: 1 },
+    appliesTo: [...framed, 'radar', 'grid'], default: { screen: 1.5, journal: 1 },
     help: 'Data lines. The frame and ticks are drawn at 0.6 of it, and never thinner than 0.5 pt.',
   },
   {
     key: 'markerSizePt', label: 'Marker size', group: 'style', control: 'number', unit: 'pt', min: 1, max: 20, step: 0.5,
-    appliesTo: [...continuous, 'radar'], default: { screen: 4.5, journal: 3.5 }, help: 'Marker diameter.',
+    appliesTo: [...continuous, 'radar', 'grid'], default: { screen: 4.5, journal: 3.5 }, help: 'Marker diameter.',
   },
   {
-    key: 'frame', label: 'Frame', group: 'axes', control: 'choice', appliesTo: framed, default: { screen: 'axes', journal: 'box' },
+    key: 'frame', label: 'Frame', group: 'axes', control: 'choice', appliesTo: [...framed, 'grid'], default: { screen: 'axes', journal: 'box' },
     help: 'Lines around the plot area.', choices: pick(['box', 'Box'], ['axes', 'Left and bottom'], ['none', 'None']),
   },
   {
-    key: 'ticks', label: 'Ticks', group: 'axes', control: 'choice', appliesTo: framed, default: { screen: 'none', journal: 'in' },
+    key: 'ticks', label: 'Ticks', group: 'axes', control: 'choice', appliesTo: [...framed, 'grid'], default: { screen: 'none', journal: 'in' },
     help: 'Inward ticks on a box repeat on the opposite side.', choices: pick(['in', 'Inward'], ['out', 'Outward'], ['none', 'None']),
   },
   {
-    key: 'minorTicks', label: 'Minor ticks', group: 'axes', control: 'toggle', appliesTo: framed, default: both(false),
+    key: 'minorTicks', label: 'Minor ticks', group: 'axes', control: 'toggle', appliesTo: [...framed, 'grid'], default: both(false),
     help: 'Unlabelled ticks between the labelled ones.',
   },
   {
-    key: 'grid', label: 'Grid', group: 'axes', control: 'choice', appliesTo: framed, default: { screen: null, journal: 'none' },
+    key: 'grid', label: 'Grid', group: 'axes', control: 'choice', appliesTo: [...framed, 'grid'], default: { screen: null, journal: 'none' },
     help: 'Lines at the labelled ticks.', choices: pick(['none', 'None'], ['major', 'At labelled ticks']),
   },
   {
     key: 'legend', label: 'Legend', group: 'style', control: 'choice',
-    appliesTo: ['line', 'scatter', 'bar', 'distribution', 'panels', 'radar'], default: { screen: null, journal: 'auto' },
+    appliesTo: ['line', 'scatter', 'bar', 'distribution', 'panels', 'radar', 'grid'], default: { screen: null, journal: 'auto' },
     help: 'Automatic uses a corner without data, else the space above, and leaves out a legend of one series.',
     choices: pick(
       ['auto', 'Automatic'], ['top', 'Above'], ['bottom', 'Below'], ['right', 'Right'], ['inside-top-left', 'Inside, top left'],
@@ -203,10 +206,14 @@ export const publicationFields: readonly PublicationField[] = [
 ]
 const byKey = new Map(publicationFields.map((f) => [f.key, f]))
 
+/** What a panel grid decides for all of its panels. A panel's own value for these is not used. */
+export const pageSettings = ['preset', 'widthMm', 'fontSizePt', 'fontFamily', 'showTitle'] as const satisfies readonly (keyof Publication)[]
+
 /** The field list for one figure, without the choices that do not suit it. */
 export function publicationFieldsFor(target: PublicationTarget): PublicationField[] {
   return publicationFields
     .filter((f) => f.appliesTo.includes(target))
+    .map((f) => (target === 'grid' && f.key === 'widthMm' ? { ...f, default: both(gridWidthMm) } : f))
     .map((f) => (f.choices ? { ...f, choices: f.choices.filter((c) => !c.appliesTo || c.appliesTo.includes(target)) } : f))
 }
 
@@ -238,8 +245,10 @@ export function readPublication(input: unknown, target?: PublicationTarget): Pub
       check(label(value).length <= field.maxLength!, wrong)
       check(name !== 'fontFamily' || /^[\p{L}\p{N}][\p{L}\p{N} ,_-]*$/u.test(value as string), wrong)
       out[name] = value
-    } else if (field.control === 'aspect') out[name] = readAspect(value, field, target)
-    else {
+    } else if (field.control === 'aspect') {
+      check(target !== 'grid', 'each panel of a grid has a shape of its own, set it there')
+      out[name] = readAspect(value, field, target)
+    } else {
       check(Array.isArray(value) && value.length <= field.maxLength!, wrong)
       check(!value.length || !target || field.appliesTo.includes(target), 'reference lines need a line, scatter or panels figure')
       out[name] = value.map(readLine)

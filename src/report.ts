@@ -2,7 +2,8 @@
 import { isAnalysisKind, readAnalysis, type AnalysisFigure } from './analysis.js'
 import { analysisArtwork } from './analysis-svg.js'
 export { readAnalysis, analysisRows, analysisCsv } from './analysis.js'
-export type { AnalysisFigure, Panels, Trace, Panel, Matrix, Boxes, Bins, Radar } from './analysis.js'
+export { gridLimits, panelGrid } from './analysis.js'
+export type { AnalysisFigure, Grid, GridPanel, PlainFigure, Panels, Trace, Panel, Matrix, Boxes, Bins, Radar } from './analysis.js'
 export { analysisArtwork } from './analysis-svg.js'
 export { profileCursor } from './profile.js'
 import { publicationArtwork, printed } from './publication-svg.js'
@@ -19,6 +20,7 @@ export {
   crossPlot,
   isCrossPlot,
   isPublication,
+  pageSettings,
   publicationFields,
   publicationFieldsFor,
   publicationFor,

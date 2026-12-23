@@ -33,6 +33,8 @@ import {
 } from '../report.js'
 import { printPages, type WritePdf, type FigurePage } from '../print.js'
 import { rasterizeSvg } from '../report-browser.js'
+import { pageSettings, panelGrid, type PlainFigure } from '../report.js'
+import { GridFields, panelName } from './GridFields.js'
 
 type Editable = { chart: XYChart; onChange: (chart: XYChart) => void }
 const styles = `
@@ -70,6 +72,16 @@ function Button({ children, action, disabled }: { children: ReactNode; action: (
 }
 
 export function ChartTable({ chart }: { chart: Figure }) {
+  if (chart.kind !== 'grid') return <PlainTable chart={chart} />
+  return (
+    <>
+      {chart.panels.map((p, i) => (
+        <PlainTable key={i} chart={p.figure} name={panelName(p, i)} />
+      ))}
+    </>
+  )
+}
+function PlainTable({ chart, name }: { chart: PlainFigure; name?: string }) {
   const [page, setPage] = useState(0)
   const { headers, rows } = useMemo(() => {
     if (chart.kind === 'xy' || chart.kind === 'distribution') return chartTable(chart)
@@ -81,7 +93,9 @@ export function ChartTable({ chart }: { chart: Figure }) {
   return (
     <Surface>
       <details>
-        <summary>Data table · {rows.length} readings</summary>
+        <summary>
+          {name ? name + ' · ' : ''}Data table · {rows.length} readings
+        </summary>
         <div style={{ overflow: 'auto', maxHeight: '22rem' }}>
           <table>
             <caption>{plainText(chart.options.title || 'Visible series')} · original values</caption>
@@ -397,7 +411,12 @@ export function ChartStyleFields({ chart, onChange }: Editable) {
 }
 
 /** Controls for a figure's printed form, for use beside a host's own chart fields. They come from publicationFields. */
-export function PublicationFields<F extends Figure>({ chart, onChange }: { chart: F; onChange: (chart: F) => void }) {
+export function PublicationFields<F extends Figure>({ chart, onChange, panel }: {
+  chart: F
+  onChange: (chart: F) => void
+  /** The figure is a panel of a grid, which has the settings of the page. */
+  panel?: boolean
+}) {
   const target = publicationTarget(chart)
   const p: Publication = chart.publication ?? {}
   const preset = p.preset ?? 'screen'
@@ -502,7 +521,7 @@ export function PublicationFields<F extends Figure>({ chart, onChange }: { chart
   }
   const lines = p.referenceLines ?? []
   const setLines = (next: ReferenceLine[]) => set({ ...p, referenceLines: next.length ? next : undefined })
-  const fields = publicationFieldsFor(target)
+  const fields = publicationFieldsFor(target).filter((f) => !panel || !(pageSettings as readonly string[]).includes(f.key))
   const groups = [
     ['page', 'Page'],
     ['shape', 'Shape'],
@@ -512,7 +531,7 @@ export function PublicationFields<F extends Figure>({ chart, onChange }: { chart
   return (
     <Surface>
       <details open={!!chart.publication}>
-        <summary>Publication figure</summary>
+        <summary>{panel ? 'Shape and style of this panel' : 'Publication figure'}</summary>
         <div className="gk-row">
           {pairs && (
             <Button
@@ -522,9 +541,11 @@ export function PublicationFields<F extends Figure>({ chart, onChange }: { chart
               1:1 cross plot
             </Button>
           )}
-          <Button disabled={preset === 'journal'} action={() => set({ ...p, preset: 'journal' })}>
-            Journal style
-          </Button>
+          {!panel && (
+            <Button disabled={preset === 'journal'} action={() => set({ ...p, preset: 'journal' })}>
+              Journal style
+            </Button>
+          )}
           <Button disabled={!chart.publication} action={() => set({})}>
             Clear
           </Button>
@@ -711,12 +732,12 @@ export function ChartSeriesFields({ chart, onChange, palette }: Editable & { pal
   )
 }
 
-export function OpenChart({ onChange, onFigure }: Pick<Editable, 'onChange'> & { onFigure?: (chart: Figure) => void }) {
+export function OpenChart({ onChange, onFigure, title = 'Open chart JSON' }: Pick<Editable, 'onChange'> & { onFigure?: (chart: Figure) => void; title?: string }) {
   const [error, setError] = useState('')
   return (
     <Surface>
       <label>
-        Open chart JSON
+        {title}
         <input
           type="file"
           accept=".json,application/json"
@@ -824,6 +845,8 @@ export function ChartEditor({
   const [error, setError] = useState('')
   const plot = useMemo(() => {
     if (chart.kind === 'xy' && !chart.series.length) return { error: 'Paste measurements or open a chart file.' }
+    const empty = chart.kind === 'grid' ? chart.panels.findIndex(({ figure: f }) => f.kind === 'xy' && !f.series.length) : -1
+    if (empty >= 0) return { error: `Panel ${empty + 1} has no measurements yet. Paste them under Data and chart files, or remove the panel.` }
     try {
       const spec = readFigure(chart)
       return { spec, svg: render(spec) }
@@ -928,34 +951,56 @@ export function ChartEditor({
         </div>
         {error && <p role="alert">{error}</p>}
         {chart.source && <p>Source · {chart.source}</p>}
-        <details open={initial.kind === 'xy' && !initial.series.length}>
-          <summary>Data and chart files</summary>
-          {chart.kind === 'xy' ? (
-            <Measurements chart={chart} onChange={setChart} onFigure={setChart} />
-          ) : (
-            <OpenChart onChange={setChart} onFigure={setChart} />
-          )}
-        </details>
-        {chart.kind === 'xy' ? (
-          <>
-            <ChartStyleFields chart={chart} onChange={setChart} />
-            <details>
-              <summary>Series · {chart.series.length}</summary>
-              <ChartSeriesFields chart={chart} onChange={setChart} palette={palette} />
-            </details>
-          </>
-        ) : (
-          <AnalysisFields figure={chart} change={setChart} />
+        <FigureFields figure={chart} change={setChart} palette={palette} open={initial.kind === 'xy' && !initial.series.length} />
+        {chart.kind !== 'grid' && (chart.kind !== 'xy' || !!chart.series.length) && (
+          <div className="gk-row">
+            <Button action={() => setChart(panelGrid([chart], { columns: 2, ...(chart.publication?.preset ? {} : { publication: { preset: 'journal' } }) }))}>
+              Put in a panel grid
+            </Button>
+          </div>
         )}
-        <PublicationFields chart={chart} onChange={setChart} />
         {spec && <ChartTable chart={spec} />}
       </fieldset>
     </Surface>
   )
 }
 
+/** Every field of a figure, as the editor shows them. A panel of a grid leaves the settings of the page to the grid. */
+export function FigureFields({ figure, change, palette, panel, open }: {
+  figure: Figure
+  change: (figure: Figure) => void
+  palette?: readonly string[]
+  panel?: boolean
+  open?: boolean
+}) {
+  return (
+    <>
+      <details open={open || (panel && figure.kind === 'xy' && !figure.series.length)}>
+        <summary>Data and chart files</summary>
+        {figure.kind === 'xy' ? (
+          <Measurements chart={figure} onChange={change} onFigure={change} />
+        ) : (
+          <OpenChart onChange={change} onFigure={change} />
+        )}
+      </details>
+      {figure.kind === 'xy' ? (
+        <>
+          <ChartStyleFields chart={figure} onChange={change} />
+          <details>
+            <summary>Series · {figure.series.length}</summary>
+            <ChartSeriesFields chart={figure} onChange={change} palette={palette} />
+          </details>
+        </>
+      ) : (
+        <AnalysisFields figure={figure} change={change} palette={palette} />
+      )}
+      <PublicationFields chart={figure} onChange={change} panel={panel} />
+    </>
+  )
+}
+
 /** Edit presentation separately from observations, ranges, counts and weights. */
-export function AnalysisFields({ figure: f, change }: { figure: Exclude<Figure, XYChart>; change: (v: Figure) => void }) {
+export function AnalysisFields({ figure: f, change, palette }: { figure: Exclude<Figure, XYChart>; change: (v: Figure) => void; palette?: readonly string[] }) {
   const input = (name: string, value: string | undefined, edit: (v: string) => void) => (
     <label>
       {name}
@@ -969,6 +1014,14 @@ export function AnalysisFields({ figure: f, change }: { figure: Exclude<Figure, 
         input('Accessible description', f.options.description, (description) =>
           change({ ...f, options: { ...f.options, description } }),
         )}
+      {f.kind === 'grid' && (
+        <GridFields
+          grid={f}
+          change={change}
+          open={(add) => <OpenChart title="Add a panel from chart JSON" onChange={add} onFigure={(v) => add(v as PlainFigure)} />}
+          fields={(figure, edit) => <FigureFields panel figure={figure} change={(v) => edit(v as PlainFigure)} palette={palette} />}
+        />
+      )}
       {'unit' in f && input('Units', f.unit, (unit) => change({ ...f, unit }))}
       {f.kind === 'panels' && (
         <>

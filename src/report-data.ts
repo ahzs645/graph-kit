@@ -88,25 +88,27 @@ export function errorColumns(chart: XYChart) {
   }
 }
 
-/** Export the original data, including hidden series, never rounded SVG coordinates. */
-export function chartCsv(chart: XYChart | DistributionChart, columns: { low?: string; high?: string; value?: string } = {}): string {
-  const lines: string[] = []
+/** The original data as rows of cells, including hidden series, never rounded SVG coordinates. */
+export function chartCells(chart: XYChart | DistributionChart, columns: { low?: string; high?: string; value?: string } = {}): (string | number)[][] {
+  const lines: (string | number)[][] = []
   if (chart.kind === 'xy') {
     const errors = errorColumns(chart)
-    lines.push(csvRow('Series', chart.options.xLabel || 'X', chart.options.yLabel || 'Y', ...errors.headers))
-    for (const s of chart.series) s.points.forEach(([x, y], i) => lines.push(csvRow(s.name, chart.options.categories?.[x] ?? x, y, ...errors.cells(s, i))))
+    lines.push(['Series', chart.options.xLabel || 'X', chart.options.yLabel || 'Y', ...errors.headers])
+    for (const s of chart.series) s.points.forEach(([x, y], i) => lines.push([s.name, chart.options.categories?.[x] ?? x, y, ...errors.cells(s, i)]))
   } else {
     const { low = 'Low', high = 'High', value = 'Value' } = columns
     const first = chart.series[0]
     check(first, 'missing series')
     const shared = chart.series.every(s => s.edges.length === first.edges.length && s.edges.every((e, i) => e === first.edges[i]))
     if (shared) {
-      lines.push(csvRow(low, high, ...chart.series.map(s => columns.value ? s.name + ' (' + value + ')' : s.name)))
-      first.values.forEach((_, i) => lines.push(csvRow(first.edges[i], first.edges[i + 1], ...chart.series.map(s => s.values[i]))))
+      lines.push([low, high, ...chart.series.map(s => columns.value ? s.name + ' (' + value + ')' : s.name)])
+      first.values.forEach((_, i) => lines.push([first.edges[i], first.edges[i + 1], ...chart.series.map(s => s.values[i])]))
     } else {
-      lines.push(csvRow('Series', low, high, value))
-      for (const s of chart.series) s.values.forEach((v, i) => lines.push(csvRow(s.name, s.edges[i], s.edges[i + 1], v)))
+      lines.push(['Series', low, high, value])
+      for (const s of chart.series) s.values.forEach((v, i) => lines.push([s.name, s.edges[i], s.edges[i + 1], v]))
     }
   }
-  return lines.join('\r\n') + '\r\n'
+  return lines
 }
+export const chartCsv = (chart: XYChart | DistributionChart, columns: { low?: string; high?: string; value?: string } = {}): string =>
+  chartCells(chart, columns).map(row => csvRow(...row)).join('\r\n') + '\r\n'

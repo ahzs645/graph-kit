@@ -326,7 +326,7 @@ export function scaleBack(axis: Axis): (share: number) => number {
 
 /** Where an automatic legend is wanted, and where the figure chose a place itself. */
 export const wantedSpot = (f: Frame, s: Style): PublicationLegend => {
-  if (!f.entries.length) return 'none'
+  if (!f.entries.length || s.shared) return 'none'
   const spot = s.legend ?? 'auto'
   return spot === 'auto' && f.entries.length === 1 ? 'none' : spot
 }

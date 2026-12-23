@@ -1,6 +1,6 @@
 /** Style, shapes and text of printed figures. One point is one SVG unit. */
 import type { AnalysisFigure, Extent } from './analysis.js'
-import { publicationValue, type Publication, type PublicationLegend } from './publication.js'
+import { gridWidthMm, publicationValue, type Publication, type PublicationLegend } from './publication.js'
 import { clippedPath, type MarkerShape, type Point } from './report-core.js'
 import type { DistributionChart } from './report-distribution.js'
 import { drawText, textWidth, type Anchor, type Type } from './report-text.js'
@@ -29,8 +29,9 @@ export function styleOf(figure: Source, p: Publication) {
   const screenFont = figure.kind === 'distribution' ? 'Times New Roman, Times, serif' : 'Arial, sans-serif'
   const line = get('lineWidthPt') as number
   const size = p.fontSizePt ?? (journal ? 8 : (xy?.tickLabelSize ?? 14) * 0.75)
+  const paged = figure.kind === 'grid' ? (p.widthMm ?? gridWidthMm) : p.widthMm || journal ? (get('widthMm') as number) : undefined
   return {
-    width: p.widthMm || journal ? pt(get('widthMm') as number) : (xy?.width ?? 1100) * 0.75,
+    width: paged ? pt(paged) : (xy?.width ?? 1100) * 0.75,
     height: p.heightMm === undefined ? undefined : pt(p.heightMm),
     size,
     titleSize: p.fontSizePt ?? (journal ? 8 : (xy?.axisTitleSize ?? 16) * 0.75),
@@ -45,6 +46,8 @@ export function styleOf(figure: Source, p: Publication) {
     ink: journal ? '#000000' : (xy?.axisColor ?? '#1a1a19'),
     faint: '#d9dcdf',
     title: get('showTitle')!,
+    /** The legend is printed once for several panels. */
+    shared: false,
   }
 }
 export type Style = ReturnType<typeof styleOf>
@@ -106,6 +109,12 @@ export class Pen {
       this.texts.push({ value, x, y, size, anchor, angle, width: Math.min(room, natural), squeeze: Math.min(1, room / natural) })
     }
     this.parts.push(drawText(this.type, value, x, y, { fill: this.s.ink, ...options }))
+  }
+  /** Another drawing on the same page. */
+  join(child: Pen) {
+    this.parts.push(...child.parts)
+    this.texts.push(...child.texts)
+    this.thin = Math.min(this.thin, child.thin)
   }
   /** Another drawing, moved to its place. */
   embed(child: Pen, x: number, y: number) {

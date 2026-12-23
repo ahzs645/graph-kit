@@ -1,9 +1,10 @@
 /** Portable analysis figures. Every panel uses the same physical X axis.
  * Ranges are supplied by the producer. A missing centre or bound never implies zero. */
 import { check, label, number, readMarker, record, reportColors, type MarkerStyle } from './report-core.js'
-import { csvRow } from './report-data.js'
-import { readPublication, type Publication, type PublicationTarget } from './publication.js'
-import type { AxisLabel } from './report-xy.js'
+import { chartCells, csvRow } from './report-data.js'
+import { pageSettings, readPublication, type Publication, type PublicationTarget } from './publication.js'
+import { readDistribution, type DistributionChart } from './report-distribution.js'
+import { readXYChart, type AxisLabel, type XYChart } from './report-xy.js'
 
 export type Extent = readonly [number, number]
 export type Observation = { x: number; y: number | null; range?: Extent | null; note?: string }
@@ -80,9 +81,35 @@ export type Radar = Metadata & {
   axes: readonly { label: string; weight?: number }[]
   series: readonly { name: string; color?: string; values: readonly (number | null)[] }[]
 }
-export type AnalysisFigure = Panels | Bins | Boxes | Matrix | Radar
+export type PlainFigure = XYChart | DistributionChart | Panels | Bins | Boxes | Matrix | Radar
+export type GridPanel = {
+  figure: PlainFigure
+  /** A heading beside the letter. */
+  title?: string
+  /** Columns the panel takes up. */
+  span?: number
+}
+/** Figures of any kind side by side and under each other, printed as one. */
+export type Grid = Metadata & {
+  kind: 'grid'
+  columns: number
+  panels: readonly GridPanel[]
+  /** Widths of the plot areas: equal by default, in proportion to a list, or matched so that shaped plots of the
+   * first row are equally tall. */
+  widths?: 'match' | readonly number[]
+  /** Space between panels, 3 mm by default. */
+  gapMm?: number
+  /** One X range for each column, labelled under its lowest panel. */
+  shareX?: boolean
+  /** One Y range for each row, labelled on its first panel. */
+  shareY?: boolean
+  /** A legend in each panel, which is the default, or one for the figure. */
+  legend?: 'each' | 'top' | 'bottom' | 'right'
+}
+export type AnalysisFigure = Panels | Bins | Boxes | Matrix | Radar | Grid
 export const isAnalysisKind = (value: unknown) =>
-  typeof value === 'string' && ['panels', 'histogram', 'box', 'matrix', 'radar'].includes(value)
+  typeof value === 'string' && ['panels', 'histogram', 'box', 'matrix', 'radar', 'grid'].includes(value)
+export const gridLimits = { panels: 24, columns: 6, readings: 200_000 } as const
 
 function finite(value: unknown) {
   check(number(value), 'expected a finite measurement')
@@ -128,6 +155,7 @@ export function readAnalysis(input: unknown): AnalysisFigure {
   const { kind } = data
   check(isAnalysisKind(kind), 'unsupported analysis figure')
   if (data.publication !== undefined) meta.publication = readPublication(data.publication, kind as PublicationTarget)
+  if (kind === 'grid') return readGrid(data, meta)
   if (kind === 'panels') {
     let remaining = 50000
     const panels = many(data.panels, 12).map((value) => {
@@ -283,9 +311,91 @@ export function readAnalysis(input: unknown): AnalysisFigure {
   return { ...meta, kind, unit, boxes }
 }
 
+const readings = (f: PlainFigure): number => {
+  switch (f.kind) {
+    case 'xy': return f.series.reduce((n, s) => n + s.points.length, 0)
+    case 'distribution': return f.series.reduce((n, s) => n + s.values.length, 0)
+    case 'panels': return f.panels.reduce((n, p) => n + p.series.reduce((m, s) => m + s.points.length, 0), 0)
+    default: return 0
+  }
+}
+function readGrid(data: Record<string, unknown>, meta: Metadata): Grid {
+  const { columns } = data
+  check(Number.isInteger(columns) && (columns as number) >= 1 && (columns as number) <= gridLimits.columns, `a panel grid has 1 to ${gridLimits.columns} columns`)
+  const list = data.panels
+  check(Array.isArray(list) && list.length > 0 && list.length <= gridLimits.panels, `a panel grid holds 1 to ${gridLimits.panels} panels`)
+  let total = 0
+  const panels = list.map((value, i): GridPanel => {
+    const raw = record(value)
+    let figure: PlainFigure
+    try {
+      const { kind } = record(raw.figure)
+      check(kind !== 'grid', 'a grid cannot hold another grid')
+      figure = kind === 'xy' ? readXYChart(raw.figure) : kind === 'distribution' ? readDistribution(raw.figure) : (readAnalysis(raw.figure) as PlainFigure)
+    } catch (error) {
+      throw new Error((error as Error).message.replace('GraphKit: ', `GraphKit: panel ${i + 1}: `))
+    }
+    check((total += readings(figure)) <= gridLimits.readings, 'a panel grid holds up to 200,000 readings')
+    const panel: GridPanel = { figure }
+    if (raw.title !== undefined) panel.title = label(raw.title)
+    if (raw.span !== undefined) {
+      check(Number.isInteger(raw.span) && (raw.span as number) >= 1 && (raw.span as number) <= (columns as number), `panel ${i + 1}: a panel spans 1 to ${columns} columns`)
+      panel.span = raw.span as number
+    }
+    return panel
+  })
+  const out: Grid = { ...meta, kind: 'grid', columns: columns as number, panels }
+  if (data.widths !== undefined) {
+    if (data.widths === 'match') out.widths = 'match'
+    else {
+      const widths = many(data.widths, columns as number, columns as number).map(finite)
+      check(widths.every((w) => w > 0) && Math.max(...widths) <= 10 * Math.min(...widths), 'column widths are above zero and within ten times of each other')
+      out.widths = widths
+    }
+  }
+  if (data.gapMm !== undefined) {
+    out.gapMm = finite(data.gapMm)
+    check(out.gapMm >= 0 && out.gapMm <= 30, 'the space between panels is 0 to 30 mm')
+  }
+  for (const key of ['shareX', 'shareY'] as const) {
+    const value = data[key]
+    if (value === undefined) continue
+    check(typeof value === 'boolean', 'invalid ' + key)
+    out[key] = value
+  }
+  if (data.legend !== undefined) {
+    check(['each', 'top', 'bottom', 'right'].includes(data.legend as string), 'a grid legend is each, top, bottom or right')
+    out.legend = data.legend as Grid['legend']
+  }
+  return out
+}
+
+/** Join figures into one grid. The page settings of the first, such as its style and type size, become those of the
+ * grid. The width does not, because one column of a page seldom holds several plots. */
+export function panelGrid(figures: readonly PlainFigure[], more: Partial<Omit<Grid, 'kind' | 'version' | 'panels'>> = {}): Grid {
+  const page: Publication = { panelLabel: '(a)' }
+  for (const key of pageSettings) {
+    const value = figures[0]?.publication?.[key]
+    if (value !== undefined && key !== 'widthMm') Object.assign(page, { [key]: value })
+  }
+  const panels = figures.map((figure): GridPanel => {
+    const { publication, ...rest } = figure
+    const own = Object.entries(publication ?? {}).filter(([key]) => key !== 'panelLabel' && !(pageSettings as readonly string[]).includes(key))
+    return { figure: (own.length ? { ...rest, publication: Object.fromEntries(own) } : rest) as PlainFigure }
+  })
+  return { kind: 'grid', version: 1, options: { title: '' }, columns: Math.min(gridLimits.columns, figures.length > 1 ? 2 : 1), ...more, publication: { ...page, ...more.publication }, panels }
+}
+
 export function analysisRows(input: AnalysisFigure): (string | number)[][] {
   const a = readAnalysis(input)
   switch (a.kind) {
+    case 'grid':
+      // One table after another, each under the name of its panel.
+      return a.panels.flatMap(({ figure, title }, i) => [
+        ...(i ? [[]] : []),
+        ['Panel ' + (i + 1), title || figure.options.title || ''],
+        ...(figure.kind === 'xy' || figure.kind === 'distribution' ? chartCells(figure) : analysisRows(figure)),
+      ])
     case 'panels':
       return [
         ['Panel', 'Unit', 'Series', a.xLabel, 'Value', 'Lower', 'Upper', 'Range', 'Note'],

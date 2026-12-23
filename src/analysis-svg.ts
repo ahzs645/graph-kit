@@ -1,4 +1,4 @@
-import { readAnalysis, type Boxes, type Extent, type Observation, type Panels } from './analysis.js'
+import { readAnalysis, type Boxes, type Grid, type Extent, type Observation, type Panels } from './analysis.js'
 import { labelBody, shownLength, check, escape, grouped, niceRange, niceTicks, outlinedLabel, px, type ReportFont } from './report-core.js'
 import { plainText } from './rich-text.js'
 import type { PlotArea } from './profile.js'
@@ -52,14 +52,14 @@ export function traceRuns(points: readonly Observation[], band = false, maxGap =
 
 export function analysisArtwork(input: unknown, font?: ReportFont): { svg: string; width: number; height: number; plots: PlotArea[] } {
   const a = readAnalysis(input)
-  return printed(a) ? publicationArtwork(a, font) : paint(a, font)
+  return a.kind === 'grid' || printed(a) ? publicationArtwork(a, font) : paint(a, font)
 }
 
 /** Paginate the validated model, never clipped SVG. Reuse the full population's
  * domain on every sheet, including tiles containing only missing observations. */
 export function analysisPages(input: unknown, font?: ReportFont) {
   const a = readAnalysis(input)
-  if (printed(a)) return [publicationArtwork(a, font)]
+  if (a.kind === 'grid' || printed(a)) return [publicationArtwork(a, font)]
   type Item = typeof a
   const pages: Item[] = []
   let domain: Extent | undefined
@@ -88,7 +88,7 @@ export function analysisPages(input: unknown, font?: ReportFont) {
   )
 }
 
-function paint(a: ReturnType<typeof readAnalysis>, font?: ReportFont, print?: { domain?: Extent; part: string }) {
+function paint(a: Exclude<ReturnType<typeof readAnalysis>, Grid>, font?: ReportFont, print?: { domain?: Extent; part: string }) {
   const plots: PlotArea[] = []
   const width = a.kind === 'matrix' ? Math.max(1060, 246 + a.columns.length * 84) : 1100
   const left = 106,
