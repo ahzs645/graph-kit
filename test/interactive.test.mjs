@@ -49,7 +49,9 @@ test('class columns hatch missing hours, retain zero and preserve repeated times
   const slots = columnSpans([1, 1, 4, 5])
   assert.equal(slots[0].right, slots[1].left)
   assert.ok(slots[1].right <= slots[2].left)
-  const out = svg({ series: [{ ...a, kind: 'bar', colorFor: (v, row) => (row.a === v && v < 0 ? 'purple' : 'orange') }] })
+  const out = svg({
+    series: [{ ...a, kind: 'bar', colorFor: (v, row) => (row.a === v && v < 0 ? 'purple' : 'orange') }],
+  })
   assert.equal(out.match(/data-graphkit="missing"/g).length, 1)
   assert.match(out, /fill="purple"/)
   assert.match(out, /fill="orange"/)

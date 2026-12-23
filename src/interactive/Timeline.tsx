@@ -124,7 +124,6 @@ export function Timeline(props: TimelineProps) {
                 const v = row[item.id]
                 return { x: x(row.x), y: valid(v) ? scale(v) : null }
               })
-        const end = points.findLast((p) => p.y != null)
         if (item.kind === 'bar' && model.slots) {
           const slot = model.bars.indexOf(item)
           return (
@@ -213,15 +212,6 @@ export function Timeline(props: TimelineProps) {
                 />
               ) : null,
             )}
-            {item.endPoint && end && (
-              <circle
-                data-graphkit="end-point"
-                cx={end.x}
-                cy={end.y!}
-                r={(item.strokeWidth ?? 1.8) * 1.5}
-                fill={item.color}
-              />
-            )}
           </g>
         )
       }),
@@ -242,7 +232,9 @@ export function Timeline(props: TimelineProps) {
           const v = rows[active][item.id]
           if (item.kind === 'bar' || !valid(v)) return []
           const cy = (item.axis === 'right' && rightY ? rightY : y)(v)
-          return cy < top || cy > bottom ? [] : [{ id: item.id, cy, color: item.colorFor?.(v, rows[active]) ?? item.color }]
+          return cy < top || cy > bottom
+            ? []
+            : [{ id: item.id, cy, color: item.colorFor?.(v, rows[active]) ?? item.color }]
         })
   function hit(e: PointerEvent<SVGSVGElement>) {
     const { x: px, y: py } = localPointer(e, width, height - (onRange ? 32 : 0))
@@ -513,6 +505,26 @@ export function Timeline(props: TimelineProps) {
             />
           )}
         </g>
+        {/* Outside the clip: the last reading often sits on the plot's edge. */}
+        {series.map((item) => {
+          if (!item.endPoint || item.kind === 'bar') return null
+          const row = model.visible.findLast((r) => valid(r[item.id]))
+          const scale = item.axis === 'right' && rightY ? rightY : y
+          return (
+            row && (
+              <circle
+                key={item.id}
+                data-graphkit="end-point"
+                cx={x(row.x)}
+                cy={scale(row[item.id] as number)}
+                r={(item.strokeWidth ?? 1.8) * 1.5}
+                fill={item.color}
+                opacity={item.opacity}
+                pointerEvents="none"
+              />
+            )
+          )
+        })}
       </svg>
       {onRange && (
         <div style={{ marginLeft: left }}>
@@ -547,7 +559,10 @@ export function Timeline(props: TimelineProps) {
                   const v = rows[active][item.id]
                   return (
                     <div key={item.id}>
-                      <span aria-hidden style={{ color: valid(v) ? (item.colorFor?.(v, rows[active]) ?? item.color) : item.color }}>
+                      <span
+                        aria-hidden
+                        style={{ color: valid(v) ? (item.colorFor?.(v, rows[active]) ?? item.color) : item.color }}
+                      >
                         ●{' '}
                       </span>
                       {item.label}{' '}
