@@ -113,6 +113,24 @@ test('widths follow the figure: a wide one stays wide, many panels take the page
   assert.equal(applyStyle(hidden, slides).publication.legend, undefined)
 })
 
+test('a figure fills a slide: long legends stand beside it, and many rows take smaller text', () => {
+  const slides = builtInStyles.find((s) => s.id === 'slides').style
+  const size = (f) => ['width', 'height'].map((k) => Number(new RegExp(`data-${k}-mm="([\\d.]+)"`).exec(renderChartSvg(f))[1]))
+  const long = xy(['Filters, the middle nine in ten', 'Proportional, as on light filters', 'A fitted curve and its ceiling', 'Medians of the loading groups'].map((name) => ({ name, points })))
+  for (const [aspect, least] of [[{ mode: 'panel', ratio: 1.2 }, 300], [{ mode: 'equal' }, 240]]) {
+    const [w, h] = size(applyStyle({ ...long, publication: { aspect } }, slides))
+    assert.ok(w >= least && w <= 338.8 && h > 170 && h <= 190.7, `${aspect.mode}: ${w} by ${h}`)
+  }
+  const rows = Array.from({ length: 30 }, (_, i) => `Site ${i + 1}`)
+  const bars = xy([{ name: 'Median', points: rows.map((_, i) => [i, i + 1]) }], { view: 'bar', horizontal: true, categories: rows })
+  const styled = applyStyle(bars, slides)
+  assert.ok(styled.publication.fontSizePt >= 12 && styled.publication.fontSizePt < 24, String(styled.publication.fontSizePt))
+  assert.ok(size(styled)[1] <= 190.7)
+  assert.deepEqual(applyStyle(styled, slides), styled)
+  // Beneath a figure the text keeps its size, and too many rows for the page make it higher.
+  assert.ok(size(applyStyle(bars, slides, { beneath: true }))[1] > 190.7)
+})
+
 test('beneath a figure, its own settings win, and saving it keeps only those', () => {
   const style = named({ publication: { preset: 'journal', widthMm: 100, fontSizePt: 9 }, palette: ['#0072b2'], names: [{ name: 'Delhi', color: '#aa5500' }] })
   const own = readFigure({ ...compare, series: [{ name: 'Rome', points }, { ...compare.series[1], color: '#111111' }], publication: { widthMm: 150 } })

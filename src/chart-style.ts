@@ -161,7 +161,9 @@ export function applyStyle(input: Figure, style: ChartStyle, options: StyleOptio
   const paint = painter(look, options)
   if (figure.kind !== 'grid') {
     const styled = readFigure(finished(paint(figure as PlainFigure), publicationOf(figure as PlainFigure, look, options.beneath)))
-    return options.beneath ? styled : onPage(styled, look.publication.heightMm)
+    if (!options.beneath) return onPage(styled, look.publication)
+    // Only a height that comes from the style may give way.
+    return look.publication.heightMm && figure.publication?.heightMm === undefined ? freed(styled) : styled
   }
   // The panels of a grid take what they lack from the grid. What a style sets for their kind alone is set on them.
   const panels = figure.panels.map((panel) => {
@@ -304,24 +306,42 @@ function publicationOf(figure: Figure, style: ChartStyle, beneath = false): Publ
   return fitted(figure, out, given.heightMm !== undefined)
 }
 
-/** A square plot takes its height from its width, titles and legend. Narrow it until it fits the height of the page. */
-function onPage(figure: Figure, high?: number): Figure {
-  let fits = figure, next = figure
-  for (let i = 0; high && i < 10; i++) {
-    const p = next.publication
-    if (!p?.widthMm || p.heightMm) break
-    let drawn: number
-    try {
-      drawn = Number(/ data-height-mm="([\d.]+)"/.exec(renderChartSvg(next))?.[1])
-    } catch {
-      // Too narrow for its type. The last one that can be drawn stays, a little higher than the page.
-      break
-    }
-    fits = next
-    if (!(drawn > high + 0.1) || p.widthMm <= 40) break
-    next = { ...next, publication: { ...p, widthMm: Math.floor(Math.max(40, p.widthMm - (drawn - high)) * 10) / 10 } } as Figure
+/** The height a figure prints at, or none where it cannot be drawn in that size. */
+function drawnHeight(figure: Figure): number {
+  try {
+    return Number(/ data-height-mm="([\d.]+)"/.exec(renderChartSvg(figure))?.[1])
+  } catch {
+    return Infinity
   }
-  return fits
+}
+/** The smallest text on a page that is read from across a room. */
+const leastPagePt = 12
+/** Draw a figure as large as its page allows. A plot with a shape of its own takes its height from its width, titles and
+ * legend, so it starts as wide as the page and is narrowed. Only where that fails does the text get smaller. */
+function onPage(figure: Figure, { widthMm: wide, heightMm: high, fontSizePt: text }: Publication): Figure {
+  const p = figure.publication
+  if (!high || !wide || !p) return figure
+  const fits = (f: Figure) => drawnHeight(f) <= high + 0.1
+  const shape = p.aspect?.mode === 'panel' ? p.aspect.ratio : 1
+  for (let pt = p.fontSizePt ?? text ?? leastPagePt; ; pt = Math.max(leastPagePt, pt - 2)) {
+    const at = (widthMm: number) => ({ ...figure, publication: { ...p, widthMm: Math.floor(widthMm * 10) / 10, ...(p.fontSizePt === undefined ? {} : { fontSizePt: pt }) } }) as Figure
+    if (p.heightMm) {
+      if (fits(at(p.widthMm ?? wide))) return at(p.widthMm ?? wide)
+    } else
+      for (let i = 0, w = wide; i < 25 && w >= wide * 0.3; i++) {
+        const drawn = drawnHeight(at(w))
+        if (drawn <= high + 0.1) return at(w)
+        w -= Number.isFinite(drawn) ? Math.max(1, (drawn - high) * shape) : wide * 0.05
+      }
+    if (p.fontSizePt === undefined || pt <= leastPagePt) break
+  }
+  return freed(figure)
+}
+/** A figure that a page cannot hold is as high as it needs. */
+function freed(figure: Figure): Figure {
+  if (figure.publication?.heightMm === undefined || Number.isFinite(drawnHeight(figure))) return figure
+  const { heightMm: _h, ...publication } = figure.publication
+  return { ...figure, publication } as Figure
 }
 
 /** Fit a figure with a shape of its own into the page of a style that sets both a width and a height. */
@@ -468,7 +488,7 @@ export const builtInStyles: readonly BuiltInStyle[] = [
   {
     id: 'slides', guide: null,
     style: made('Slides, 16:9', 'Fills a widescreen slide of 338.7 by 190.5 mm. A sensible default, not a rule of anyone.', {
-      preset: 'journal', widthMm: 338.7, heightMm: 190.5, fontFamily: sans, fontSizePt: 24, lineWidthPt: 3, markerSizePt: 10, frame: 'axes', ticks: 'out', minorTicks: false, grid: 'major', legend: 'top', showTitle: false,
+      preset: 'journal', widthMm: 338.7, heightMm: 190.5, fontFamily: sans, fontSizePt: 24, lineWidthPt: 3, markerSizePt: 10, frame: 'axes', ticks: 'out', minorTicks: false, grid: 'major', legend: 'right', showTitle: false,
     }),
   },
   {
