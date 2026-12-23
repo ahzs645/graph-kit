@@ -1,0 +1,165 @@
+/** Style, shapes and text of printed figures. One point is one SVG unit. */
+import type { AnalysisFigure, Extent } from './analysis.js'
+import { publicationValue, type Publication, type PublicationLegend } from './publication.js'
+import { clippedPath, type MarkerShape, type Point } from './report-core.js'
+import type { DistributionChart } from './report-distribution.js'
+import { drawText, textWidth, type Anchor, type Type } from './report-text.js'
+import type { XYChart } from './report-xy.js'
+
+export type Source = XYChart | DistributionChart | AnalysisFigure
+export interface Box {
+  left: number
+  right: number
+  top: number
+  bottom: number
+  x: (v: number) => number
+  y: (v: number) => number
+  /** On the right axis, or as Y without one. */
+  y2: (v: number) => number
+}
+export const pt = (mm: number) => (mm * 72) / 25.4
+export const place = (n: number) => String(Math.round(n * 100) / 100)
+export const tidy = (n: number) => Number(n.toPrecision(12))
+export const paper = '#ffffff'
+
+export function styleOf(figure: Source, p: Publication) {
+  const get = <K extends keyof Publication>(key: K) => publicationValue(p, key)
+  const xy = figure.kind === 'xy' || figure.kind === 'distribution' ? figure.options : undefined
+  const journal = p.preset === 'journal'
+  const screenFont = figure.kind === 'distribution' ? 'Times New Roman, Times, serif' : 'Arial, sans-serif'
+  const line = get('lineWidthPt') as number
+  const size = p.fontSizePt ?? (journal ? 8 : (xy?.tickLabelSize ?? 14) * 0.75)
+  return {
+    width: p.widthMm || journal ? pt(get('widthMm') as number) : (xy?.width ?? 1100) * 0.75,
+    height: p.heightMm === undefined ? undefined : pt(p.heightMm),
+    size,
+    titleSize: p.fontSizePt ?? (journal ? 8 : (xy?.axisTitleSize ?? 16) * 0.75),
+    family: (get('fontFamily') as string | null) ?? screenFont,
+    line,
+    rule: Math.max(0.5, line * 0.6),
+    marker: get('markerSizePt') as number,
+    frame: get('frame')!,
+    ticks: get('ticks')!,
+    minor: get('minorTicks')!,
+    legend: get('legend') as PublicationLegend | null,
+    ink: journal ? '#000000' : (xy?.axisColor ?? '#1a1a19'),
+    faint: '#d9dcdf',
+    title: get('showTitle')!,
+  }
+}
+export type Style = ReturnType<typeof styleOf>
+export interface TextMark {
+  value: string
+  x: number
+  y: number
+  size: number
+  anchor: Anchor
+  angle: number
+  width: number
+  /** Below 1 where the text was condensed to fit. */
+  squeeze: number
+}
+
+/** Collects shapes in points, and where the data lies, so that a legend can keep clear of it. */
+export class Pen {
+  parts: string[] = []
+  busy: Point[] = []
+  /** Every text as placed and the thinnest line, for the figure check. */
+  texts: TextMark[] = []
+  thin = Infinity
+  private notes: number[][] = []
+  constructor(readonly s: Style, readonly type: Type) {}
+  line(x: number, y: number, X: number, Y: number, stroke: string, width = this.s.rule, dash = '') {
+    this.thin = Math.min(this.thin, width)
+    this.parts.push(`<line x1="${place(x)}" y1="${place(y)}" x2="${place(X)}" y2="${place(Y)}" stroke="${stroke}" stroke-width="${place(width)}"${dash ? ` stroke-dasharray="${dash}"` : ''}/>`)
+  }
+  rect(x: number, y: number, w: number, h: number, fill: string, opacity = 1, stroke = '') {
+    this.parts.push(`<rect x="${place(x)}" y="${place(y)}" width="${place(w)}" height="${place(h)}" fill="${fill}"${opacity < 1 ? ` fill-opacity="${opacity}"` : ''}${stroke ? ` stroke="${stroke}" stroke-width="${place(this.s.rule)}"` : ''}/>`)
+  }
+  area(points: Point[], fill: string, opacity: number) {
+    this.parts.push(`<polygon points="${points.map((p) => p.map(place).join(',')).join(' ')}" fill="${fill}" fill-opacity="${opacity}"/>`)
+    this.along(points)
+  }
+  path(points: Point[], box: Box, stroke: string, width = this.s.line, dash = '') {
+    const d = clippedPath(points, box, place)
+    if (d) this.thin = Math.min(this.thin, width)
+    if (d) this.parts.push(`<path d="${d}" fill="none" stroke="${stroke}" stroke-width="${place(width)}" stroke-linejoin="round"${dash ? ` stroke-dasharray="${dash}"` : ' stroke-linecap="round"'}/>`)
+    this.along(points)
+    return !!d
+  }
+  dot(x: number, y: number, color: string, shape: MarkerShape = 'circle', open = false, { size, opacity = 1 }: { size?: number; opacity?: number } = {}) {
+    const width = Math.max(0.5, this.s.line * 0.7)
+    // The outline of an open marker stays inside the size of a filled one. The shapes have about equal areas.
+    const r = (size ?? this.s.marker) / 2 - (open ? width / 2 : 0)
+    const thin = opacity < 1
+    const paint = open ? `fill="${thin ? 'none' : paper}" stroke="${color}" stroke-width="${place(width)}"${thin ? ` stroke-opacity="${opacity}"` : ''}` : `fill="${color}"${thin ? ` fill-opacity="${opacity}"` : ''}`
+    const at = (points: number[][]) => points.map(([a, b]) => place(x + a * r) + ',' + place(y + b * r)).join(' ')
+    if (shape === 'circle') this.parts.push(`<circle cx="${place(x)}" cy="${place(y)}" r="${place(r)}" ${paint}/>`)
+    else if (shape === 'square') this.parts.push(`<rect x="${place(x - r * 0.9)}" y="${place(y - r * 0.9)}" width="${place(r * 1.8)}" height="${place(r * 1.8)}" ${paint}/>`)
+    else this.parts.push(`<polygon points="${at(shape === 'triangle' ? [[0, -1.35], [1.17, 0.68], [-1.17, 0.68]] : [[0, -1.27], [1.27, 0], [0, 1.27], [-1.27, 0]])}" ${paint}/>`)
+    this.busy.push([x, y])
+  }
+  text(value: string, x: number, y: number, options: Parameters<typeof drawText>[4] = {}) {
+    if (value.trim()) {
+      const { size = this.type.size, anchor = 'middle', angle = 0, room = Infinity, bold } = options
+      const natural = textWidth(value, this.type, size, bold)
+      this.texts.push({ value, x, y, size, anchor, angle, width: Math.min(room, natural), squeeze: Math.min(1, room / natural) })
+    }
+    this.parts.push(drawText(this.type, value, x, y, { fill: this.s.ink, ...options }))
+  }
+  /** Another drawing, moved to its place. */
+  embed(child: Pen, x: number, y: number) {
+    this.parts.push(`<g transform="translate(${place(x)} ${place(y)})">${child.parts.join('')}</g>`)
+    this.texts.push(...child.texts.map((t) => ({ ...t, x: t.x + x, y: t.y + y })))
+    this.thin = Math.min(this.thin, child.thin)
+  }
+  /** Text over data stands on a light patch, a row lower if another note is there. */
+  note(value: string, x: number, y: number, box: Box, anchor: 'start' | 'end' = 'start') {
+    const { size } = this.s
+    const room = box.right - box.left - size
+    const w = Math.min(room, textWidth(value, this.type))
+    const l = Math.max(box.left + size * 0.4, Math.min(box.right - size * 0.4 - w, anchor === 'end' ? x - w : x))
+    while (this.notes.some(([a, c, v]) => l < c + size * 0.4 && a < l + w + size * 0.4 && Math.abs(v - y) < size * 1.2) && y < box.bottom - size * 1.5) y += size * 1.25
+    this.notes.push([l, l + w, y])
+    this.rect(l - size * 0.15, y - size * 0.85, w + size * 0.3, size * 1.1, paper, 0.8)
+    this.text(value, l, y, { anchor: 'start', room })
+    for (let i = 0; i <= 8; i++) this.busy.push([l + (w * i) / 8, y - size * 0.4])
+  }
+  dash = (pattern: string) => pattern.trim().split(/\s+/).filter(Boolean).map((n) => place(Number(n) * this.s.line * 0.7)).join(' ')
+  private along(points: Point[]) {
+    const step = this.s.size / 2
+    points.forEach(([x, y], i) => {
+      const [u, v] = points[Math.max(0, i - 1)]
+      const n = Math.min(400, Math.ceil(Math.hypot(x - u, y - v) / step))
+      for (let j = 1; j <= n; j++) this.busy.push([u + ((x - u) * j) / n, v + ((y - v) * j) / n])
+    })
+  }
+}
+
+/** Labelled lines from the foot of the plot to its top. */
+export function uprights(pen: Pen, b: Box, marks: readonly { value: number; label: string }[]) {
+  const { size, ink } = pen.s
+  for (const m of [...marks].sort((p, q) => p.value - q.value)) {
+    const x = b.x(m.value)
+    if (x < b.left - 0.01 || x > b.right + 0.01) continue
+    pen.path([[x, b.top], [x, b.bottom]], b, ink, pen.s.rule, pen.dash('4 3'))
+    if (!m.label.trim()) continue
+    const late = x > (b.left + b.right) / 2
+    pen.note(m.label, late ? x - size * 0.4 : x + size * 0.4, b.top + size * 1.5, b, late ? 'end' : 'start')
+  }
+}
+
+/** An interval with caps as wide as the marker it belongs to. */
+export function whisker(pen: Pen, b: Box, at: number, ends: Extent, stroke: string, level = false) {
+  const { rule, marker } = pen.s
+  const half = marker / 2
+  const [from, to] = level ? [b.left, b.right] : [b.top, b.bottom]
+  const [p, q] = ends.map(level ? b.x : b.y)
+  pen.path(level ? [[p, at], [q, at]] : [[at, p], [at, q]], b, stroke, rule)
+  for (const v of [p, q]) {
+    if (v < from - 0.01 || v > to + 0.01) continue
+    if (level) pen.line(v, at - half, v, at + half, stroke, rule)
+    else pen.line(at - half, v, at + half, v, stroke, rule)
+  }
+}
+
