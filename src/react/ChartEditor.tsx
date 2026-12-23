@@ -39,6 +39,7 @@ import { printPages, type WritePdf, type FigurePage } from '../print.js'
 import { rasterizeSvg } from '../report-browser.js'
 import { pageSettings, panelGrid, type PlainFigure } from '../report.js'
 import { Check, Choice, Colour, Dash, Num, Position, Text } from './fields.js'
+import { sizedSvg, svgToPdf, type PdfFonts } from '../report-export.js'
 import { FigureCheck } from './FigureCheck.js'
 import { GridFields, panelName } from './GridFields.js'
 import { BoxFields, PasteBoxes } from './BoxFields.js'
@@ -849,6 +850,7 @@ export function ChartEditor({
   onApply,
   applyLabel = 'Apply chart',
   writePdf,
+  pdfFonts,
   pages = printPages,
   toolbar,
 }: {
@@ -856,7 +858,10 @@ export function ChartEditor({
   /** Host controls under the preview. They get the figure as edited so far. A change is previewed, checked and
    * undone by Reset chart, as one made with the built-in fields. */
   toolbar?: (figure: Figure, change: (next: Figure) => void) => ReactNode
+  /** Writes the PDF in place of GraphKit, for a host with its own pages. */
   writePdf?: WritePdf
+  /** TrueType fonts to embed in the PDF. Without them it names Helvetica, Times or Courier. */
+  pdfFonts?: PdfFonts
   pages?: (figure: Figure) => FigurePage[]
   render?: (chart: Figure) => string
   palette?: readonly string[]
@@ -867,6 +872,7 @@ export function ChartEditor({
   const [chart, setChart] = useState(initial)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
+  const [dpi, setDpi] = useState(600)
   const plot = useMemo(() => {
     if (chart.kind === 'xy' && !chart.series.length) return { error: 'Paste measurements or open a chart file.' }
     const empty = chart.kind === 'grid' ? chart.panels.findIndex(({ figure: f }) => f.kind === 'xy' && !f.series.length) : -1
@@ -906,6 +912,7 @@ export function ChartEditor({
         {printed && (
           <p>
             Prints at {printed[1]} × {printed[2]} mm
+            {!writePdf && !pdfFonts && '. The PDF uses a standard font without embedding it, which some journals refuse.'}
           </p>
         )}
         {plot.error && <p role="status">{plot.error}</p>}
@@ -913,11 +920,20 @@ export function ChartEditor({
         <div className="gk-row">
           {spec && svg && (
             <>
-              {writePdf && (
-                <Button action={() => run(async () => download(fileName + '.pdf', await writePdf(pages(spec))))}>
-                  PDF
-                </Button>
-              )}
+              <Button
+                action={() =>
+                  run(async () =>
+                    download(
+                      fileName + '.pdf',
+                      writePdf
+                        ? await writePdf(pages(spec))
+                        : new Blob([(await svgToPdf(pages(spec).map((p) => p.svg), { fonts: pdfFonts })) as BlobPart], { type: 'application/pdf' }),
+                    ),
+                  )
+                }
+              >
+                PDF
+              </Button>
               {onApply && <Button action={() => run(() => onApply(spec, svg))}>{applyLabel}</Button>}
               <Button
                 action={() =>
@@ -931,7 +947,7 @@ export function ChartEditor({
               >
                 Chart JSON
               </Button>
-              <Button action={() => download(fileName + '.svg', new Blob([svg], { type: 'image/svg+xml' }))}>
+              <Button action={() => download(fileName + '.svg', new Blob([sizedSvg(svg)], { type: 'image/svg+xml' }))}>
                 SVG
               </Button>
               <Button
@@ -939,7 +955,7 @@ export function ChartEditor({
                   run(async () =>
                     download(
                       fileName + '.png',
-                      new Blob([new Uint8Array(await rasterizeSvg(svg))], { type: 'image/png' }),
+                      new Blob([new Uint8Array(await rasterizeSvg(svg, printed ? { dpi } : undefined))], { type: 'image/png' }),
                     ),
                   )
                 }
@@ -973,6 +989,11 @@ export function ChartEditor({
             Reset chart
           </Button>
         </div>
+        {printed && (
+          <div className="gk-row">
+            <Choice name="PNG resolution" value={String(dpi)} set={(v) => setDpi(Number(v))} choices={[['300', '300 dpi'], ['600', '600 dpi'], ['1000', '1000 dpi']]} />
+          </div>
+        )}
         {error && <p role="alert">{error}</p>}
         {spec && <FigureCheck figure={spec} />}
         {chart.source && <p>Source · {chart.source}</p>}
