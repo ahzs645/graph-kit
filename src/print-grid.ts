@@ -5,6 +5,8 @@ import { drawLegend, engine, heading, legendRows, nextLabel, rowsHeight, shapedH
 import { Pen, pt, type Style } from './print-pen.js'
 import type { Publication, PublicationLegend } from './publication.js'
 import { check } from './report-core.js'
+import { colourFindings } from './report-check.js'
+import { plainText } from './rich-text.js'
 import { textWidth, type Type } from './report-text.js'
 
 export interface PanelArt {
@@ -155,6 +157,10 @@ export function layoutGrid(grid: Grid, p: Publication, s: Style, type: Type, mak
   const starts = widths.map((_, k) => sum(widths.slice(0, k)) + sum(lefts.slice(0, k)) + sum(rights.slice(0, k)) + gap * k)
   const tops = heights.map((_, r) => start + sum(heights.slice(0, r).map((h) => h.tall)) + gap * r)
 
+  const named = (c: Cell) => c.label || 'panel ' + (cells.indexOf(c) + 1)
+  for (const v of colourFindings(common)) page.found.push(v)
+  const twice = [...new Set(common.map((e) => e.label).filter((l, i, all) => all.indexOf(l) !== i))]
+  for (const name of twice) page.tell('problem', 'legend', `“${plainText(name)}” looks different from panel to panel, so the legend lists it twice. Give it one colour, marker and dash.`)
   cells.forEach((c, i) => {
     const x = starts[c.column], y = tops[c.row]
     if (c.frame) {
@@ -162,6 +168,7 @@ export function layoutGrid(grid: Grid, p: Publication, s: Style, type: Type, mak
       const plotTop = y + heights[c.row].above
       const box = c.sheet.area(c.frame, { left: x + q.left, top: plotTop }, sizes[i])
       c.sheet.draw(c.pen, c.frame, q, box, spots[i], plotTop - q.above, x + q.left + sizes[i].pw + q.right)
+      for (const v of c.pen.found) v.panel ??= named(c)
       page.join(c.pen)
       return
     }
@@ -172,6 +179,7 @@ export function layoutGrid(grid: Grid, p: Publication, s: Style, type: Type, mak
       if (c.title) page.text(c.title, x + 1 + (c.label ? textWidth(c.label + ' ', type, size, true) + size * 0.2 : 0), y + size * 1.05, { anchor: 'start' })
       at += size * 1.5
     }
+    for (const v of block.pen.found) v.panel ??= named(c)
     page.embed(block.pen, x, at)
   })
   top = tops[rows - 1] + heights[rows - 1].tall

@@ -39,6 +39,7 @@ import { printPages, type WritePdf, type FigurePage } from '../print.js'
 import { rasterizeSvg } from '../report-browser.js'
 import { pageSettings, panelGrid, type PlainFigure } from '../report.js'
 import { Check, Choice, Colour, Dash, Num, Position, Text } from './fields.js'
+import { FigureCheck } from './FigureCheck.js'
 import { GridFields, panelName } from './GridFields.js'
 import { BoxFields, PasteBoxes } from './BoxFields.js'
 import { AgreementFields, ColourFields, ScaleFields, SeriesLayerFields, ShadeFields } from './LayerFields.js'
@@ -973,6 +974,7 @@ export function ChartEditor({
           </Button>
         </div>
         {error && <p role="alert">{error}</p>}
+        {spec && <FigureCheck figure={spec} />}
         {chart.source && <p>Source · {chart.source}</p>}
         <FigureFields figure={chart} change={setChart} palette={palette} open={initial.kind === 'xy' && !initial.series.length} />
         {chart.kind !== 'grid' && (chart.kind !== 'xy' || !!chart.series.length) && (

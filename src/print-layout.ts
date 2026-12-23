@@ -5,7 +5,10 @@ import { paper, Pen, place, tidy, type Box, type Source, type Style } from './pr
 import type { PlotArea } from './profile.js'
 import type { Publication, PublicationAspect, PublicationLegend } from './publication.js'
 import { check, type MarkerShape, type Point } from './report-core.js'
+import { colourFindings } from './report-check.js'
 import { textWidth, wrapText, type Type } from './report-text.js'
+import { unitOf } from './report-units.js'
+import { plainText } from './rich-text.js'
 
 export type Corner = 'inside-top-left' | 'inside-top-right' | 'inside-bottom-right' | 'inside-bottom-left'
 export const corners: Corner[] = ['inside-top-left', 'inside-top-right', 'inside-bottom-right', 'inside-bottom-left']
@@ -29,6 +32,8 @@ export interface Entry {
 export interface ColourBar {
   axis: Axis
   color: (value: number) => string
+  /** The values are counts, which have no unit. */
+  counts?: boolean
   /** Some values lie past an end of the scale. */
   under?: boolean
   over?: boolean
@@ -271,6 +276,8 @@ export function engine(s: Style, type: Type, aspect: PublicationAspect, W: numbe
       q.y2Title.forEach((l, k) => pen.text(l, x + widestOf(q.y2!) + size * 0.4 + titleSize * (0.85 + k * 1.2), (b.top + b.bottom) / 2, { size: titleSize, angle: -90, room: b.bottom - b.top }))
     }
     if (q.bar) drawBar(pen, f.bar!, q.bar, b)
+    for (const [name, axis] of [['X', f.x], ['Y', f.y], ['right Y', f.y2], ['colour', f.bar?.axis]] as const) if (axis && !axis.bare && !(name === 'colour' && f.bar!.counts && axis.title)) titleFindings(pen, name, axis)
+    for (const v of colourFindings(f.entries)) pen.found.push(v)
     if (spot === 'bottom') drawLegend(pen, q.band!, b.left, b.bottom + q.legendAt)
     if (spot === 'right') drawLegend(pen, q.side!, b.right + q.sideAt, b.top)
     const taken: Area[] = []
@@ -284,7 +291,10 @@ export function engine(s: Style, type: Type, aspect: PublicationAspect, W: numbe
     const within = placeInset(f, b, pen.busy, taken)
     if (within) {
       pen.rect(within.x - size * 0.2, within.y - size * 0.2, within.w + size * 0.4, within.h + size * 0.4, paper)
-      pen.embed(f.inset!.draw(within.w, within.h), within.x, within.y)
+      const small = f.inset!.draw(within.w, within.h)
+      // An inset leaves out titles and points on purpose. Its text and lines are still measured.
+      small.found = []
+      pen.embed(small, within.x, within.y)
     }
     for (const { at, lines } of placeBoxes(f, b, pen.busy, taken)) {
       patch(at)
@@ -318,6 +328,16 @@ export function engine(s: Style, type: Type, aspect: PublicationAspect, W: numbe
   return { measure, area, freeSpot, draw, inset, size }
 }
 export type Engine = ReturnType<typeof engine>
+
+/** A number needs a name and a unit. Dates and names of groups explain themselves. */
+function titleFindings(pen: Pen, name: string, axis: Axis) {
+  const title = axis.title?.trim()
+  if (axis.auto === 'time' || axis.category) return
+  if (!title) return pen.tell('problem', 'axis-title', `The ${name} axis has no title.`)
+  const bare = title.replace(/ \(\d+ (at or below|below|above|missing).*$/, '')
+  if (unitOf(bare).unit || /%|\b(counts?|number|n|ratio|fraction|share|index|score|rank|probability|p.value|year|hour|day|month|percent|quantile)\b/i.test(plainText(bare))) return
+  pen.tell('advice', 'unit', `The ${name} axis title “${plainText(bare)}” names no unit. Add it in brackets, or (–) for a number without one.`)
+}
 
 /** Where an automatic legend is wanted, and where the figure chose a place itself. */
 export const wantedSpot = (f: Frame, s: Style): PublicationLegend => {

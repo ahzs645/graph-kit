@@ -49,6 +49,11 @@ export function boxFrame(a: Boxes, p: Publication, s: Style): Frame {
       }
       const along = (v: number, w: number, c: number) => upright ? pen.line(c, held(v), c, held(w), s.ink) : pen.line(held(v), c, held(w), c, s.ink)
       const dot = (v: number, c: number, ...rest: [string, 'circle' | 'diamond', boolean, { size: number }]) => { if (inside(v)) upright ? pen.dot(c, at(v), ...rest) : pen.dot(at(v), c, ...rest) }
+      const few = a.boxes.filter((v) => v.summary && v.summary.n < 5)
+      if (few.length) pen.tell('advice', 'few-readings', `${few.length} ${few.length > 1 ? 'boxes stand' : 'box stands'} for fewer than 5 readings. Show such readings as points.`)
+      if (!a.whiskers) pen.tell('advice', 'whiskers', 'The figure does not say where the whiskers end. Say it in the caption.')
+      const off = a.boxes.filter(({ summary: v }) => v && [v.min, v.max, ...(v.outliers ?? [])].some((w) => !inside(w))).length
+      if (off) pen.tell('problem', 'outside', `Readings of ${off} ${off > 1 ? 'boxes' : 'box'} lie outside the axis and are not shown. Widen the limits, or say so in the caption.`)
       rows.forEach(({ boxes }, i) => boxes.forEach((box, g) => {
         const v = box?.summary
         if (!v) return

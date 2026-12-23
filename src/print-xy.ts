@@ -7,6 +7,7 @@ import { densityCells, drawCells } from './print-density.js'
 import type { ColourBar, Corner, Entry, Frame } from './print-layout.js'
 import { paper, uprights, whisker, type Box, type Pen, type Style } from './print-pen.js'
 import type { Publication } from './publication.js'
+import { plainText } from './rich-text.js'
 import { textWidth } from './report-text.js'
 import { agreement, agreementText } from './report-agreement.js'
 import { unitOf } from './report-units.js'
@@ -165,10 +166,12 @@ export function xyFrame(chart: XYChart, p: Publication, s: Style, pen: Pen): Fra
     if (log) Object.assign(axis, { log, auto: 'decades' })
     // Counts have no halves.
     if (counted && hi <= 5) axis.fixed = numbers([0, 1, 2, 3, 4, 5].filter((n) => n >= lo && n <= hi))
-    if (c.bar !== false) bar = { axis, color, under, over }
+    if (c.bar !== false) bar = { axis, color, under, over, ...(counted ? { counts: true } : {}) }
   }
   const unvalued = '#b3b3b3'
-  const middle = colours && colours.color(colours.log ? Math.sqrt(colours.lo * colours.hi) : (colours.lo + colours.hi) / 2)
+  // The legend shows a colour from the scale. The middle of a two-sided one is nearly white.
+  const at = o.colorScale?.palette === 'rdbu' ? 0.85 : 0.5
+  const middle = colours && colours.color(colours.log ? colours.lo * (colours.hi / colours.lo) ** at : colours.lo + (colours.hi - colours.lo) * at)
 
   const styles = visible.map((v) => {
     const { color, dash } = seriesStyle(dashOf(v, o), series.indexOf(v))
@@ -362,7 +365,29 @@ export function xyFrame(chart: XYChart, p: Publication, s: Style, pen: Pen): Fra
           if (line.length > 1) pen.path(line.map(([v, w]): Point => [b.x(v), up(w)]), b, color, width, dash)
         }
         check(marks, 'no measurements inside the selected range')
+        for (const v of visible) {
+          const up = v.axis ? b.y2 : b.y, axis = v.axis ? y2! : y
+          let off = 0, cut = 0
+          v.points.forEach((q, j) => {
+            if (!shows(v, q)) return
+            const top = isStacked(v, o) ? (starts.get(q) ?? 0) + q[1] : q[1]
+            if (!inside([b.x(q[0]), up(top)])) return void off++
+            const [c, d] = errorEnds(q[1], v.yErrors?.[j]), [e, f] = errorEnds(q[0], v.xErrors?.[j])
+            if ((v.yErrors?.[j] != null && (c < axis.lo || d > axis.hi)) || (v.xErrors?.[j] != null && (e < x.lo || f > x.hi))) cut++
+          })
+          const drawnLine = drawOf(v, o.view) === 'line' || isStacked(v, o)
+          if (off) pen.tell(drawnLine ? 'advice' : 'problem', 'outside', `${off} of ${v.points.length} points of “${plainText(v.name)}” lie outside the axes and are not shown. Widen the limits, or say so in the caption.`)
+          if (cut) pen.tell('advice', 'error-bars', `${cut} error ${cut > 1 ? 'bars' : 'bar'} of “${plainText(v.name)}” ${cut > 1 ? 'end outside the axes and are' : 'ends outside the axes and is'} cut.` + (axis.log ? ' On a log axis a bar that reaches zero has no end.' : ''))
+          if (v.points.length > 1500 && !v.density && !v.opacity && !drawnLine) pen.tell('advice', 'crowded', `“${plainText(v.name)}” has ${v.points.length} points, which hide each other. Draw them as cells, or make them transparent.`)
+        }
+        const [across, rise] = [unitOf(plainText(o.xLabel ?? '')).unit, unitOf(plainText(o.yLabel ?? '')).unit]
+        if (across && across === rise && !!x.log === !!y.log && !agreed.length && !/^[–—-]$/.test(across)) {
+          const per = (length: number, axis: Axis) => length / (axis.log ? Math.log10(axis.hi / axis.lo) : axis.hi - axis.lo)
+          const ratio = per(b.right - b.left, x) / per(b.bottom - b.top, y)
+          if (Math.abs(Math.log(ratio)) > 0.1) pen.tell('advice', 'unequal-axes', `X and Y are both in ${across}, but the same distance is ${Number(Math.max(ratio, 1 / ratio).toPrecision(2))} times as long on ${ratio > 1 ? 'X' : 'Y'}. For a comparison of two methods choose the 1:1 shape.`)
+        }
       }
+      if (visible.length > 1 && s.legend === 'none' && !s.shared) pen.tell('advice', 'legend', `${visible.length} series and no legend. Show it, or name them in the caption.`)
       const notes = o.annotations ?? []
       uprights(pen, b, notes.filter((n) => (n.axis === 'x') !== flip))
       for (const n of notes) {

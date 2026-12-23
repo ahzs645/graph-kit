@@ -6,8 +6,8 @@ export { gridLimits, panelGrid } from './analysis.js'
 export type { AnalysisFigure, Grid, GridPanel, PlainFigure, Panels, Trace, Panel, Matrix, Boxes, Bins, Radar } from './analysis.js'
 export { analysisArtwork } from './analysis-svg.js'
 export { profileCursor } from './profile.js'
-import { publicationArtwork, printed } from './publication-svg.js'
-import { record, type ReportFont } from './report-core.js'
+import { figureFindings, publicationArtwork, printed } from './publication-svg.js'
+import { check, number, record, type ReportFont } from './report-core.js'
 import { readDistribution, renderDistributionSvg, type DistributionChart } from './report-distribution.js'
 import { readXYChart, renderXYChartSvg, type XYChart } from './report-xy.js'
 
@@ -15,6 +15,8 @@ export { markerShapes, moveSeries, seriesStyle, reportColors, reportDashes, repo
 export type { FrameOptions, ReportFont, MarkerShape, MarkerStyle, PlotBox, Point, SeriesStyle } from './report-core.js'
 export { readXYChart, type XYChart, type ErrorBar, type XYSeries, type AxisLabel, type ChartAnnotation, type ChartShade, type Density, type Inset, type PointLabel, type SeriesDraw } from './report-xy.js'
 export { paletteColor, palettes, type ColorScale, type Palette } from './report-color.js'
+export { checkRules, type CheckOptions, type CheckRule, type Finding } from './report-check.js'
+import type { CheckOptions, Finding } from './report-check.js'
 export { agreement, blandAltman, type Agreement, type AgreementResult } from './report-agreement.js'
 export { boxCaption, boxFigure, pasteBoxes, summarizeBox, whiskerRules, type Whiskers } from './report-box.js'
 export { parseTime, timeText } from './report-time.js'
@@ -62,6 +64,16 @@ export function renderChartSvg(input: unknown, font?: ReportFont): string {
   const chart = readChart(input)
   if (printed(chart)) return publicationArtwork(chart, font).svg
   return record(input).kind === 'distribution' ? renderDistributionSvg(input, font) : renderXYChartSvg(input, font)
+}
+
+/** List what a reader, a reviewer or a printer may trip over in a figure, at its printed size. Text is measured with the
+ * font when there is one, and otherwise with the widths of Arial. */
+export function checkFigure(input: unknown, options: CheckOptions = {}, font?: ReportFont): Finding[] {
+  for (const [key, most] of [['minFontPt', 24], ['minLinePt', 6]] as const) {
+    const v = options[key]
+    check(v === undefined || (number(v) && v > 0 && v <= most), `${key} is above 0 and up to ${most}`)
+  }
+  return figureFindings(readFigure(input), options, font)
 }
 
 export function svgDataUrl(svg: string): string {

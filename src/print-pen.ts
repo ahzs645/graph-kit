@@ -1,4 +1,5 @@
 /** Style, shapes and text of printed figures. One point is one SVG unit. */
+import type { Finding } from './report-check.js'
 import type { AnalysisFigure, Extent } from './analysis.js'
 import { gridWidthMm, publicationValue, type Publication, type PublicationLegend } from './publication.js'
 import { clippedPath, type MarkerShape, type Point } from './report-core.js'
@@ -70,8 +71,13 @@ export class Pen {
   /** Every text as placed and the thinnest line, for the figure check. */
   texts: TextMark[] = []
   thin = Infinity
+  /** What the plots notice about themselves while they are drawn. */
+  found: Finding[] = []
   private notes: number[][] = []
   constructor(readonly s: Style, readonly type: Type) {}
+  tell(level: Finding['level'], rule: Finding['rule'], message: string) {
+    this.found.push({ rule, level, message })
+  }
   line(x: number, y: number, X: number, Y: number, stroke: string, width = this.s.rule, dash = '') {
     this.thin = Math.min(this.thin, width)
     this.parts.push(`<line x1="${place(x)}" y1="${place(y)}" x2="${place(X)}" y2="${place(Y)}" stroke="${stroke}" stroke-width="${place(width)}"${dash ? ` stroke-dasharray="${dash}"` : ''}/>`)
@@ -112,14 +118,17 @@ export class Pen {
   }
   /** Another drawing on the same page. */
   join(child: Pen) {
-    this.parts.push(...child.parts)
+    // Arguments of one call are limited in number, and a cloud of points is not.
+    for (const part of child.parts) this.parts.push(part)
     this.texts.push(...child.texts)
+    this.found.push(...child.found)
     this.thin = Math.min(this.thin, child.thin)
   }
   /** Another drawing, moved to its place. */
   embed(child: Pen, x: number, y: number) {
     this.parts.push(`<g transform="translate(${place(x)} ${place(y)})">${child.parts.join('')}</g>`)
     this.texts.push(...child.texts.map((t) => ({ ...t, x: t.x + x, y: t.y + y })))
+    this.found.push(...child.found)
     this.thin = Math.min(this.thin, child.thin)
   }
   /** Text over data stands on a light patch, a row lower if another note is there. */

@@ -11,6 +11,7 @@ import type { PlotArea } from './profile.js'
 import { isPublication, pageSettings, publicationTarget, type Publication } from './publication.js'
 import { check, escape, niceRange, type Point, type ReportFont } from './report-core.js'
 import { project, type DistributionChart } from './report-distribution.js'
+import { colourFindings, pageFindings, sortFindings, type CheckOptions, type Finding } from './report-check.js'
 import { boxFrame } from './print-box.js'
 import { textWidth, wrapText, type Type } from './report-text.js'
 import { needsPrint } from './report-xy.js'
@@ -126,6 +127,8 @@ function panelFrames(a: Panels, p: Publication, s: Style, pen: Pen): Frame[] {
             pen.rect(b.x(last.x) - r, b.y(last.y!) - r, 2 * r, 2 * r, '#dc2626')
           }
         }
+        const off = visible.reduce((n, v) => n + v.points.filter((t) => t.y !== null && t.x >= domain[0] && t.x <= domain[1] && (t.y < yd[0] || t.y > yd[1])).length, 0)
+        if (off) pen.tell('problem', 'outside', `${off} observations lie outside the Y axis and are not shown. Widen the limits, or say so in the caption.`)
         if (!values.length) pen.text('No observations', (b.left + b.right) / 2, (b.top + b.bottom) / 2)
         uprights(pen, b, a.markers ?? [])
       },
@@ -207,6 +210,7 @@ function radarArt(a: Radar, p: Publication, s: Style, pen: Pen) {
   const numbered = a.axes.length > 14
   const labels = names.map((n, i) => (numbered ? [String(i + 1)] : wrapText(n, W * 0.24, pen.type, size, 3)))
   const entries = a.series.map((v): Entry => ({ label: v.name, color: v.color!, mark: 'line', dots: true }))
+  for (const v of colourFindings(entries)) pen.found.push(v)
   const spot = s.legend ?? 'auto'
   const legend = spot === 'none' || (spot === 'auto' && entries.length < 2) ? undefined : legendRows(entries, spot === 'right' ? W * 0.3 : W - 2, spot === 'right', pen.type)
   const above = legend && spot !== 'right' && spot !== 'bottom'
@@ -356,6 +360,19 @@ function withLimits<F extends PlainFigure>(figure: F, limits: { x?: Extent; y?: 
 /** Draw a validated figure at its printed size. The SVG says how wide it is in millimetres, and its plain
  * width and height are the same size in CSS pixels. */
 export function publicationArtwork(figure: Source, font?: ReportFont) {
+  const { pen: _, ...art } = compose(figure, font)
+  return art
+}
+/** Problems of a validated figure at its printed size. */
+export function figureFindings(figure: Source, options: CheckOptions, font?: ReportFont): Finding[] {
+  const { pen, widthMm } = compose(figure, font)
+  const sized = figure.kind === 'grid' || figure.publication?.widthMm !== undefined || figure.publication?.preset === 'journal'
+  const height = pen.height
+  const out = [...pen.found, ...pageFindings(pen.texts, pen.thin, pen.s.width, height, options, sized)]
+  if (!sized) out.push({ rule: 'size', level: 'advice', message: `The figure has no printed width, and would take ${Math.round(widthMm)} mm. Choose the journal style or set a width, to check text and lines at that size.` })
+  return sortFindings(out)
+}
+function compose(figure: Source, font?: ReportFont) {
   const p = figure.publication ?? {}
   const s = figure.kind === 'grid' ? styleOf(figure, p) : styled(figure, p)
   const type: Type = { size: s.size, family: s.family, font }
@@ -377,5 +394,5 @@ export function publicationArtwork(figure: Source, font?: ReportFont) {
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${wide}" height="${tall}" viewBox="0 0 ${place(s.width)} ${place(viewHeight)}"${isPublication(p) || figure.kind === 'grid' ? ` data-width-mm="${mm(s.width)}" data-height-mm="${mm(viewHeight)}"` : ''} role="img">` +
     `<title>${escape(plainText(name))}</title>${o.description ? `<desc>${escape(o.description)}</desc>` : ''}` +
     `<rect width="100%" height="100%" fill="${paper}"/><g font-family="${escape(s.family)}">${pen.parts.join('')}</g></svg>`
-  return { svg, width: wide, height: tall, widthMm: mm(s.width), heightMm: mm(viewHeight), plots }
+  return { svg, width: wide, height: tall, widthMm: mm(s.width), heightMm: mm(viewHeight), plots, pen: Object.assign(pen, { height: viewHeight }) }
 }

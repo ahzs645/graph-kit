@@ -355,6 +355,19 @@ boxFigure([
 
 Quartiles are interpolated linearly, as in numpy and type 7 of R. `whiskers` is `tukey` (the last reading within 1.5 interquartile ranges of the box), `range`, `p5-p95` or `p10-p90`. Readings past the whiskers are circles, up to 500 a box, and means are diamonds. The number of readings stands under each label. `boxCaption(figure)` writes the sentence that a caption needs. `scale: 'log'`, `domain`, `colors` and `labelTitle` set the axes and the look, and `publication.orientation` turns the boxes upright. A figure may also carry only the summaries, as before.
 
+### Figure check
+
+`checkFigure(figure)` lists what a reader, a reviewer or a printer may trip over, at the printed size. The editor keeps the same list under the preview while you edit.
+
+```js
+checkFigure(figure, { minFontPt: 6, minLinePt: 0.5 })
+// [{ rule: 'text-size', level: 'problem', message: '2 texts print below 6 pt, …', panel: '(b)' }]
+```
+
+It looks for text below a size, thin lines, squeezed, overlapping or cut text, points and error bars outside the axes, axes without a title or unit, equal quantities on unequal axes, colours that are hard to tell apart, several series without a legend, crowded points, and boxes with few readings or unexplained whiskers. A `problem` is likely to be sent back or misread, and `advice` may have a good reason against it.
+
+Colours are compared only between series that share their marker and dash. Each pair is simulated for red-, green- and blue-blind sight at full strength (Machado and others, 2009) and measured in CIE L\*a\*b\*, where less than 12 counts as alike, and in grey by lightness, where less than 8 does. These limits are a rule of thumb, not a standard. Text is measured with the widths of Arial, or with a font passed as the third argument. Subscripts and superscripts print at 0.72 of the size and are not listed on their own. The check does not judge the data, and an empty list is no proof that a figure is right.
+
 ### Fitted lines
 
 Give a scatter series a `fit` to draw a line through its points over their X range, with a box of statistics.
