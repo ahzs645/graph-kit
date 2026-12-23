@@ -78,6 +78,51 @@ export const scale = (axis: Axis, from: number, to: number) => {
   return (v: number) => a + ((of(v) - lo) / span) * (b - a)
 }
 
+/** The value at a share of an axis. */
+export function scaleBack(axis: Axis): (share: number) => number {
+  if (!axis.log) return (t) => axis.lo + t * (axis.hi - axis.lo)
+  const lo = Math.log10(axis.lo), hi = Math.log10(axis.hi)
+  return (t) => 10 ** (lo + t * (hi - lo))
+}
+
+/** Ticks of a log axis: decades, or parts of them on a short one, with 2 to 9 between. `room` says whether labels
+ * have space at their places. */
+function decadeLabels(axis: Axis, length: number, room: (ticks: Tick[]) => boolean, type: Type): Labels {
+  const at = scale(axis, 0, length)
+  const lowest = Math.floor(Math.log10(axis.lo) + 1e-9), highest = Math.ceil(Math.log10(axis.hi) - 1e-9)
+  const inside = (v: number) => v >= axis.lo * (1 - 1e-9) && v <= axis.hi * (1 + 1e-9)
+  const parts = (digits: number[], every = 1) => {
+    const out: number[] = []
+    for (let p = lowest; p <= highest; p++) if (p % every === 0) for (const d of digits) out.push(Number((d * 10 ** p).toPrecision(12)))
+    return out.filter(inside)
+  }
+  const name = (values: number[]): Tick[] => {
+    if (axis.format) return values.map((value) => ({ value, label: axis.format!(value) }))
+    const plain = values.every((v) => v >= 0.99e-3 && v < 1e5)
+    return values.map((value) => {
+      if (plain) return { value, label: value >= 1e4 ? grouped(value) : String(tidy(value)) }
+      const [m, e] = value.toExponential(3).split('e'), front = Number(m)
+      return { value, label: (front === 1 ? '' : front + '×') + `10^{${Number(e)}}` }
+    })
+  }
+  const all = [1, 2, 3, 4, 5, 6, 7, 8, 9]
+  const decades = span(axis)
+  // Within one decade the ticks are close to even, so round steps read best.
+  const sets = [
+    ...(decades < 0.5 ? [niceTicks(axis.lo, axis.hi, 6), niceTicks(axis.lo, axis.hi, 4), niceTicks(axis.lo, axis.hi, 2)].map((v) => v.filter((n) => n > 0 && inside(n))) : []),
+    ...(decades <= 1.05 ? [parts(all), parts([1, 2, 3, 5, 7])] : []),
+    ...(decades < 3 ? [parts([1, 2, 5])] : []),
+    ...[1, 2, 3, 4, 5, 10, 20, 50].map((k) => parts([1], k)),
+    parts([1, 3]), parts(all), [axis.lo, axis.hi],
+  ]
+  const values = sets.find((v) => v.length > 1 && v.length <= 10 && room(name(v))) ?? sets.find((v) => v.length > 1)!
+  const ticks = name(values)
+  const each = length / Math.max(decades, 1e-9)
+  const between = each > type.size * 1.6 ? parts(all) : each > type.size * 0.35 ? parts([1]) : []
+  const minor = decades < 0.5 && !values.every((v) => between.includes(v)) ? [] : between.filter((v) => !values.some((t) => Math.abs(at(t) - at(v)) < 0.01))
+  return { ticks, lines: ticks.map((t) => [t.label]), shown: ticks.map(() => true), turned: false, minor }
+}
+
 /** Labels under a plot: on one line, wrapped, or turned on end, and thinned when even that is too tight. */
 export function bottomLabels(axis: Axis, width: number, type: Type): Labels {
   const at = scale(axis, 0, width)
@@ -85,6 +130,7 @@ export function bottomLabels(axis: Axis, width: number, type: Type): Labels {
   const fits = (ticks: Tick[], widths: number[]) =>
     ticks.every((t, i) => !i || Math.abs(at(t.value) - at(ticks[i - 1].value)) >= (widths[i] + widths[i - 1]) / 2 + gap)
   const measure = (lines: string[][]) => lines.map((l) => Math.max(...l.map((v) => textWidth(v, type))))
+  if (!axis.fixed && axis.auto === 'decades') return decadeLabels(axis, width, (t) => fits(t, t.map((v) => textWidth(v.label, type))), type)
   if (!axis.fixed) {
     let ticks: Tick[] = []
     for (let n = Math.max(1, Math.min(6, Math.floor(width / (type.size * 3)))); n >= 1; n--) {
@@ -122,6 +168,10 @@ export function bottomLabels(axis: Axis, width: number, type: Type): Labels {
 }
 
 export function sideLabels(axis: Axis, height: number, room: number, type: Type): Labels {
+  if (!axis.fixed && axis.auto === 'decades') {
+    const place = scale(axis, 0, height)
+    return decadeLabels(axis, height, (t) => t.every((v, i) => !i || Math.abs(place(v.value) - place(t[i - 1].value)) >= type.size * 1.25), type)
+  }
   const ticks = axis.fixed ?? numbers(niceTicks(axis.lo, axis.hi, Math.max(1, Math.min(6, Math.floor(height / (type.size * 2.2))))), axis.format)
   const at = scale(axis, 0, height)
   const near = Math.min(...ticks.slice(1).map((t, i) => Math.abs(at(t.value) - at(ticks[i].value))))
@@ -135,8 +185,24 @@ export function sideLabels(axis: Axis, height: number, room: number, type: Type)
 }
 
 /** The range one axis would have alone. Chosen limits stay as they are and automatic ones end on round values. */
-export type Reach = { lo: number; hi: number; min?: number; max?: number; pad?: boolean; round?: boolean }
-export function reach({ lo, hi, min, max, pad, round = true }: Reach): Extent {
+export type Reach = { lo: number; hi: number; min?: number; max?: number; pad?: boolean; round?: boolean; log?: boolean }
+export function reach({ lo, hi, min, max, pad, round = true, log }: Reach): Extent {
+  if (log) {
+    if (lo === hi) {
+      lo /= 2
+      hi *= 2
+    }
+    const room = pad ? (hi / lo) ** 0.03 : 1
+    // A step such as 0.3 or 15 is round enough on a log axis. The next decade could leave half of it empty.
+    const digit = (v: number, way: (n: number) => number) => {
+      const power = 10 ** Math.floor(Math.log10(v) + 1e-9)
+      const unit = v / power < 5 ? power / 2 : power
+      return Number((way(v / unit + (way === Math.floor ? 1e-9 : -1e-9)) * unit).toPrecision(12))
+    }
+    const from = min ?? (round ? digit(lo / room, Math.floor) : lo / room), to = max ?? (round ? digit(hi * room, Math.ceil) : hi * room)
+    check(to > from, 'axis maximum must exceed minimum')
+    return [from, to]
+  }
   if (lo === hi) {
     const d = Math.max(1, Math.abs(lo) * 0.05)
     lo -= d
@@ -154,6 +220,6 @@ export function reach({ lo, hi, min, max, pad, round = true }: Reach): Extent {
 export function together(x: Reach, y: Reach): Extent {
   const lo = Math.min(x.min ?? x.lo, y.min ?? y.lo), hi = Math.max(x.max ?? x.hi, y.max ?? y.hi)
   const chosen = (v: number, a?: number, c?: number) => (v === a || v === c ? v : undefined)
-  return reach({ lo, hi, min: chosen(lo, x.min, y.min), max: chosen(hi, x.max, y.max), pad: x.pad || y.pad })
+  return reach({ lo, hi, min: chosen(lo, x.min, y.min), max: chosen(hi, x.max, y.max), pad: x.pad || y.pad, log: x.log })
 }
 

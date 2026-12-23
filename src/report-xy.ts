@@ -72,6 +72,12 @@ export interface XYChart {
     maxGap?: number
     annotations?: ChartAnnotation[]
     shades?: ChartShade[]
+    /** Log axes are for line and scatter charts. */
+    xScale?: 'log'
+    yScale?: 'log'
+    /** A log axis has no place for zero or less. Such values are refused, or with 'omit' left out and counted on the
+     * axis title. */
+    nonPositive?: 'omit'
     yStep?: number
     yFormat?: 'percent' | 'currency' | 'number'
   }
@@ -163,6 +169,7 @@ function parseChart(input: unknown) {
     check(number(raw.yMin), 'invalid yMin')
     options.yMin = raw.yMin
   }
+  readScales(raw, options)
   check(Array.isArray(data.series) && data.series.length > 0 && data.series.length <= reportLimits.series, 'invalid series count')
   let count = 0
   const series = data.series.map((item, i): XYSeries => {
@@ -175,6 +182,7 @@ function parseChart(input: unknown) {
     })
     const result: XYSeries = { ...readStyle(s), ...readMarker(s), points, ...readErrors(s, points.length, options), ...readLayers(s, points.length, view) }
     if (s.fit !== undefined) result.fit = readFit(s.fit, result, result.draw === 'points' ? 'scatter' : result.draw ? 'line' : view)
+    checkLogs(result, options)
     if (s.colors !== undefined) {
       check(Array.isArray(s.colors) && s.colors.length <= points.length, 'more colours than points')
       result.colors = s.colors.map(color)
@@ -185,6 +193,37 @@ function parseChart(input: unknown) {
   if (data.source !== undefined) spec.source = label(data.source)
   if (data.publication !== undefined) spec.publication = readPublication(data.publication, view)
   return { spec, domain: ranges(spec) }
+}
+
+function readScales(raw: Record<string, unknown>, o: XYChart['options']) {
+  for (const axis of ['x', 'y'] as const) {
+    const key = `${axis}Scale` as const, scale = raw[key]
+    if (scale === undefined || scale === 'linear') continue
+    check(scale === 'log', `the ${axis.toUpperCase()} scale is linear or log`)
+    check(o.view !== 'bar', 'bars start at zero, which a log axis does not have. Use points')
+    o[key] = 'log'
+    const name = axis.toUpperCase()
+    check(!o[`${axis}Step`], `a log ${name} axis has no even interval. Leave its ticks to the chart or list them`)
+    const chosen = [o[`${axis}Min`], o[`${axis}Max`], ...(o[`${axis}Ticks`] ?? []).map((t) => t.value), ...(o.annotations ?? []).filter((a) => a.axis === axis).map((a) => a.value),
+      ...(o.shades ?? []).filter((a) => a.axis === axis).flatMap((a) => [a.from, a.to])]
+    check(chosen.every((v) => v === undefined || v > 0), `limits, ticks, lines and ranges of a log ${name} axis are above zero`)
+  }
+  if (raw.nonPositive === undefined || raw.nonPositive === 'refuse') return
+  check(raw.nonPositive === 'omit', 'values at or below zero are refused or omitted')
+  if (o.xScale || o.yScale) o.nonPositive = 'omit'
+}
+function checkLogs({ name, points, fit }: XYSeries, { xScale, yScale, nonPositive }: XYChart['options']) {
+  if (!xScale && !yScale) return
+  check(!fit || fit.space, `say where the line of "${name}" is fitted: set its space to linear, log-log, log-y or log-x`)
+  if (nonPositive) return
+  for (const [scale, i, axis] of [[xScale, 0, 'X'], [yScale, 1, 'Y']] as const) {
+    const bad = scale ? points.filter((p) => p[i] <= 0).length : 0
+    check(!bad, `${bad} of ${points.length} ${axis} values of "${name}" are zero or below, which a log axis cannot show. Remove them, or omit them and print how many`)
+  }
+}
+/** Points without a place on a log axis, counted by the axis that has none for them. */
+export function offLog(points: readonly Point[], { xScale, yScale }: XYChart['options']) {
+  return { x: xScale ? points.filter((p) => p[0] <= 0).length : 0, y: yScale ? points.filter((p) => p[1] <= 0).length : 0 }
 }
 
 const within = (value: unknown, min: number, max: number, name: string) => {
@@ -223,7 +262,7 @@ function readLayers(s: Record<string, unknown>, count: number, view: string) {
 
 /** Whether a chart holds something that only the publication renderer draws. */
 export const needsPrint = ({ series, options: o }: XYChart): boolean =>
-  !!o.shades?.length || !!o.annotations?.some((a) => a.color || a.dash !== undefined || !a.label.trim()) ||
+  !!o.shades?.length || !!o.xScale || !!o.yScale || !!o.annotations?.some((a) => a.color || a.dash !== undefined || !a.label.trim()) ||
   series.some((s) => s.marker || s.open || s.xErrors || s.yErrors || s.fit || s.draw || s.order || s.lineWidthPt || s.markerSizePt || s.labels?.length || s.band)
 
 /** How a series is drawn when it does not say: as the view, and with points on a line that has a marker. */

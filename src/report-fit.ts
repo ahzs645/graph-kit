@@ -8,6 +8,9 @@ export const fitMethods = ['ols', 'deming', 'york', 'origin'] as const
 export type FitMethod = (typeof fitMethods)[number]
 export const fitStatistics = ['equation', 'ci', 'r2', 'rmse', 'n', 'method'] as const
 export type FitStatistic = (typeof fitStatistics)[number]
+/** Where the line is straight. Logs are to base 10. In log–log space it is y = a·x^b. */
+export const fitSpaces = ['linear', 'log-log', 'log-y', 'log-x'] as const
+export type FitSpace = (typeof fitSpaces)[number]
 export const fitBoxes = ['inside-top-left', 'inside-top-right', 'inside-bottom-left', 'inside-bottom-right'] as const
 export interface FitLayer {
   /** ols: errors in Y alone. deming: errors in both, in one ratio. york: the errors of each point.
@@ -15,6 +18,8 @@ export interface FitLayer {
   method: FitMethod
   /** For deming: variance of the Y error over variance of the X error. The default of 1 is orthogonal regression. */
   lambda?: number
+  /** Take logs of both values, of Y or of X before the fit. A chart with a log axis has to say. */
+  space?: FitSpace
   /** Shade the 95 % confidence band of the line. */
   band?: boolean
   /** Corner of the box of statistics, or false for none. The default is a corner clear of the data. */
@@ -47,6 +52,13 @@ export function readFit(input: unknown, series: Omit<Fitted, 'fit'>, view: strin
     check(fit.method === 'deming' && number(raw.lambda) && raw.lambda > 0, 'lambda is a variance ratio above zero for a Deming fit')
     fit.lambda = raw.lambda
   }
+  if (raw.space !== undefined) {
+    check(fitSpaces.includes(raw.space as FitSpace), 'a fit is in linear, log-log, log-y or log-x space')
+    fit.space = raw.space as FitSpace
+    check(fit.space === 'linear' || fit.method === 'ols' || fit.method === 'deming', fit.method === 'york'
+      ? 'a York fit is in linear space, because its errors are in the units of the axes'
+      : 'a line through the origin is in linear space, because zero has no logarithm')
+  }
   if (raw.band !== undefined) {
     check(typeof raw.band === 'boolean', 'invalid fit band')
     fit.band = raw.band
@@ -75,8 +87,13 @@ export function readFit(input: unknown, series: Omit<Fitted, 'fit'>, view: strin
 
 export interface FitResult {
   n: number
+  /** In the space of the fit: for log-log, the exponent and the log of the factor. */
   slope: number
   intercept: number
+  /** Absent for a linear fit. */
+  space?: FitSpace
+  /** Points at or below zero, which have no logarithm. */
+  omitted?: number
   /** Squared correlation. Through the origin it is the uncentred 1 - RSS / sum of y squared. */
   r2: number
   /** Root mean square of the vertical distances from this line, over n. */
@@ -92,10 +109,13 @@ const recent = new Map<string, FitResult>()
 export function seriesFit(series: Fitted): FitResult {
   const { fit } = series
   check(fit, 'the series has no fit')
-  const x = series.points.map((p) => p[0]), y = series.points.map((p) => p[1])
-  const { method, lambda = 1 } = fit
+  const { method, lambda = 1, space = 'linear' } = fit
+  const logs = { x: space === 'log-log' || space === 'log-x', y: space === 'log-log' || space === 'log-y' }
+  const used = space === 'linear' ? series.points : series.points.filter(([u, v]) => (!logs.x || u > 0) && (!logs.y || v > 0))
+  const x = used.map((p) => (logs.x ? Math.log10(p[0]) : p[0])), y = used.map((p) => (logs.y ? Math.log10(p[1]) : p[1]))
+  const omitted = series.points.length - used.length
   const errors = method === 'york' ? { sigmaX: x.map((_, i) => deviation(series.xErrors?.[i])), sigmaY: x.map((_, i) => deviation(series.yErrors?.[i])) } : {}
-  const key = [method, lambda, x, y, errors.sigmaX, errors.sigmaY].join('|')
+  const key = [method, lambda, space, omitted, x, y, errors.sigmaX, errors.sigmaY].join('|')
   const known = recent.get(key)
   if (known) return known
   const stats = regression(x, y, { ...(method === 'deming' || method === 'york' ? { errorsInVariables: true, lambda } : {}), ...errors })
@@ -109,12 +129,27 @@ export function seriesFit(series: Fitted): FitResult {
     r2: origin ? origin.r2 : stats.r2,
     rmse: Math.sqrt(mean(x.map((v, i) => (y[i] - intercept - slope * v) ** 2))),
     ci: confidence(stats, method),
+    ...(space === 'linear' ? {} : { space, omitted }),
   }
   if (recent.size >= 16) recent.delete(recent.keys().next().value!)
   recent.set(key, result)
   return result
 }
 
+/** Y on the line at an X in the units of the axis. */
+export function fitted({ slope, intercept, space }: Pick<FitResult, 'slope' | 'intercept' | 'space'>, x: number): number {
+  const value = intercept + slope * (space === 'log-log' || space === 'log-x' ? Math.log10(x) : x)
+  return space === 'log-log' || space === 'log-y' ? 10 ** value : value
+}
+/** The band at chosen X values, in the units of the axes. */
+export function fitBandAt({ ci, space }: FitResult, xs: readonly number[]): [number, number, number][] {
+  check(ci, 'a 95 % band needs 8 points or more')
+  return xs.map((x) => {
+    const ends = lineInterval(ci, space === 'log-log' || space === 'log-x' ? Math.log10(x) : x)
+    const [low, high] = space === 'log-log' || space === 'log-y' ? ends.map((v) => 10 ** v) : ends
+    return [x, low, high]
+  })
+}
 /** The band between two X values, as [x, low, high]. */
 export function fitBand({ ci }: FitResult, from: number, to: number, count = 48): [number, number, number][] {
   check(ci, 'a 95 % band needs 8 points or more')
@@ -147,14 +182,18 @@ export function fitText(fit: FitLayer, r: FitResult): string[] {
     const places = Math.max(0, 2 - Math.floor(Math.log10(top)))
     return [a, b].map((v) => v.toFixed(places).replace(/^-(?=.*[1-9])/, '−').replace(/^-/, '')).join(' to ')
   }
+  // A fit that names its space prints it with every selection, since the same points give another line in another space.
+  const place = !fit.space ? '' : fit.space === 'linear' ? ' in linear space' : fit.space === 'log-log' ? ' in log–log space' : ` in log–linear space, log of *{${fit.space[4]}}`
+  const power = r.space === 'log-log', logs = { x: r.space === 'log-x', y: r.space === 'log-y' }
+  const sum = `${figures(r.slope)}${logs.x ? ' log_{10} *{x}' : '*{x}'}` + (through ? '' : ` ${r.intercept < 0 ? '−' : '+'} ${figures(Math.abs(r.intercept))}`)
   const lines = [
-    has('method') && fitNames[fit.method] + (fit.method === 'deming' ? `, *{λ} = ${Number((fit.lambda ?? 1).toPrecision(4))}` : ''),
-    has('equation') && `*{y} = ${figures(r.slope)}*{x}` + (through ? '' : ` ${r.intercept < 0 ? '−' : '+'} ${figures(Math.abs(r.intercept))}`),
-    has('ci') && r.ci && `Slope 95 % CI ${range(r.ci.slope)}`,
-    has('ci') && r.ci && !through && `Intercept 95 % CI ${range(r.ci.intercept)}`,
-    has('r2') && Number.isFinite(r.r2) && `*{R}^{2} = ${r.r2.toFixed(r.r2 > 0.995 ? 4 : 2)}` + (through ? ' (uncentred)' : ''),
-    has('rmse') && `RMSE = ${figures(r.rmse)}`,
-    has('n') && `*{n} = ${r.n}`,
+    (has('method') || place) && fitNames[fit.method] + place + (fit.method === 'deming' ? `, *{λ} = ${Number((fit.lambda ?? 1).toPrecision(4))}` : ''),
+    has('equation') && (power ? `*{y} = ${figures(10 ** r.intercept)}*{x}^{${figures(r.slope)}}` : `${logs.y ? 'log_{10} *{y}' : '*{y}'} = ${sum}`),
+    has('ci') && r.ci && `${power ? 'Exponent' : 'Slope'} 95 % CI ${range(r.ci.slope)}`,
+    has('ci') && r.ci && !through && (power ? `Factor 95 % CI ${range(r.ci.intercept.map((v) => 10 ** v) as [number, number])}` : `Intercept 95 % CI ${range(r.ci.intercept)}`),
+    has('r2') && Number.isFinite(r.r2) && `*{R}^{2} = ${r.r2.toFixed(r.r2 > 0.995 ? 4 : 2)}` + (through ? ' (uncentred)' : r.space ? ' (of logs)' : ''),
+    has('rmse') && `RMSE = ${figures(r.rmse)}` + (power || logs.y ? ' in log_{10} *{y}' : ''),
+    has('n') && `*{n} = ${r.n}` + (r.omitted ? ` (${r.omitted} at or below zero left out)` : ''),
   ]
   return lines.filter((l): l is string => !!l).map((l) => l.replace(/ /g, '\u00a0'))
 }

@@ -35,6 +35,30 @@ export function SeriesLayerFields({ series: s, view, edit }: { series: XYSeries;
   )
 }
 
+/** Linear and log scales. A chart that gains a log axis drops the settings such an axis cannot have. */
+export function ScaleFields({ chart, change }: { chart: XYChart; change: (chart: XYChart) => void }) {
+  const o = chart.options
+  if (o.view === 'bar') return null
+  const set = (axis: 'x' | 'y', log: boolean) => {
+    const options = { ...o, [`${axis}Scale`]: log ? 'log' : undefined, [`${axis}Step`]: undefined }
+    for (const end of [`${axis}Min`, `${axis}Max`] as const) if (log && (options[end as 'xMin'] ?? 1) <= 0) options[end as 'xMin'] = undefined
+    if (!options.xScale && !options.yScale) options.nonPositive = undefined
+    // The numbers of a fit stay the same until its space is chosen.
+    const series = log ? chart.series.map((s) => (s.fit && !s.fit.space ? { ...s, fit: { ...s.fit, space: 'linear' as const } } : s)) : chart.series
+    change({ ...chart, series, options: drop(options) })
+  }
+  return (
+    <div className="gk-row">
+      {(['x', 'y'] as const).map((axis) => (
+        <Choice key={axis} name={`${axis.toUpperCase()} scale`} value={o[`${axis}Scale`] === 'log' ? 'log' : ''} set={(v) => set(axis, v === 'log')} choices={[['', 'Linear'], ['log', 'Log']]} />
+      ))}
+      {(o.xScale || o.yScale) && (
+        <Check name="Leave out values at or below zero, and print how many" value={!!o.nonPositive} set={(v) => change({ ...chart, options: drop({ ...o, nonPositive: v ? 'omit' as const : undefined }) })} />
+      )}
+    </div>
+  )
+}
+
 export function ShadeFields({ options: o, change }: { options: XYChart['options']; change: (patch: Partial<XYChart['options']>) => void }) {
   const shades = o.shades ?? []
   const set = (i: number, patch: Partial<ChartShade>) => change({ shades: shades.map((v, j) => (i === j ? drop({ ...v, ...patch }) : v)) })

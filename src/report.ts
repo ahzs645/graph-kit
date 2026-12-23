@@ -39,8 +39,8 @@ export type {
   PublicationTarget,
   ReferenceLine,
 } from './publication.js'
-export { fitBoxes, fitMethods, fitStatistics, seriesFit } from './report-fit.js'
-export type { FitLayer, FitMethod, FitResult, FitStatistic } from './report-fit.js'
+export { fitBoxes, fitMethods, fitSpaces, fitStatistics, fitted, seriesFit } from './report-fit.js'
+export type { FitLayer, FitMethod, FitResult, FitSpace, FitStatistic } from './report-fit.js'
 export { plainText } from './rich-text.js'
 export type ReportChart = XYChart | DistributionChart
 

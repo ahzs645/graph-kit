@@ -96,7 +96,7 @@ function panelFrames(a: Panels, p: Publication, s: Style, pen: Pen): Frame[] {
             else pen.path(run[0].range!.map((y) => at(run[0].x, y)), b, v.color!, s.line * 2)
           }
         }
-        refs.draw(b, pen, xAxis)
+        refs.draw(b, pen, xAxis, { lo: yd[0], hi: yd[1] })
         for (const g of guides) pen.path([at(domain[0], g.value), at(domain[1], g.value)], b, g.color!, s.rule, g.dashed ? pen.dash('6 4') : '')
         if (a.marker != null && a.marker >= domain[0] && a.marker <= domain[1]) pen.line(b.x(a.marker), b.top, b.x(a.marker), b.bottom, s.ink, s.rule, pen.dash('4 3'))
         if (graded) {

@@ -1,6 +1,6 @@
 /** Plots with their axes, labels, legends and boxes of statistics, measured and placed on a page. */
 import type { AnalysisFigure } from './analysis.js'
-import { bottomLabels, minorTicks, scale, sideLabels, span, type Axis, type Labels, type Tick } from './print-axes.js'
+import { bottomLabels, minorTicks, scale, scaleBack, sideLabels, span, type Axis, type Labels, type Tick } from './print-axes.js'
 import { paper, Pen, place, tidy, type Box, type Source, type Style } from './print-pen.js'
 import type { PlotArea } from './profile.js'
 import type { Publication, PublicationAspect, PublicationLegend } from './publication.js'
@@ -316,13 +316,6 @@ export function engine(s: Style, type: Type, aspect: PublicationAspect, W: numbe
   return { measure, area, freeSpot, draw, inset, size }
 }
 export type Engine = ReturnType<typeof engine>
-
-/** The value at a share of an axis. */
-export function scaleBack(axis: Axis): (share: number) => number {
-  if (!axis.log) return (t) => axis.lo + t * (axis.hi - axis.lo)
-  const lo = Math.log10(axis.lo), hi = Math.log10(axis.hi)
-  return (t) => 10 ** (lo + t * (hi - lo))
-}
 
 /** Where an automatic legend is wanted, and where the figure chose a place itself. */
 export const wantedSpot = (f: Frame, s: Style): PublicationLegend => {

@@ -18,6 +18,7 @@ import {
   fitBoxes,
   fitMethods,
   type FitLayer,
+  type FitSpace,
   markerShapes,
   type MarkerShape,
   type MarkerStyle,
@@ -36,9 +37,9 @@ import { dashOf, drawOf } from '../report-xy.js'
 import { printPages, type WritePdf, type FigurePage } from '../print.js'
 import { rasterizeSvg } from '../report-browser.js'
 import { pageSettings, panelGrid, type PlainFigure } from '../report.js'
-import { Colour, Dash, Num, Text } from './fields.js'
+import { Choice, Colour, Dash, Num, Text } from './fields.js'
 import { GridFields, panelName } from './GridFields.js'
-import { SeriesLayerFields, ShadeFields } from './LayerFields.js'
+import { ScaleFields, SeriesLayerFields, ShadeFields } from './LayerFields.js'
 
 type Editable = { chart: XYChart; onChange: (chart: XYChart) => void }
 const styles = `
@@ -197,7 +198,10 @@ export function ChartStyleFields({ chart, onChange }: Editable) {
             disabled={!!o.categories}
             onChange={(e) => {
               const view = e.target.value as Options['view']
-              change({ view, horizontal: undefined, stacked: undefined, dataLabels: undefined, maxGap: undefined })
+              change({
+                view, horizontal: undefined, stacked: undefined, dataLabels: undefined, maxGap: undefined,
+                ...(view === 'bar' ? { xScale: undefined, yScale: undefined, nonPositive: undefined } : {}),
+              })
             }}
           >
             <option value="line">Line</option>
@@ -262,17 +266,18 @@ export function ChartStyleFields({ chart, onChange }: Editable) {
       <p>Write _{"{2.5}"} for a subscript, ^{"{-3}"} for a superscript and *{"{x}"} for italics in any label.</p>
       <details>
         <summary>Axes, intervals and reference lines</summary>
+        <ScaleFields chart={chart} change={onChange} />
         {!o.categories && (
           <div className="gk-row">
             {numeric('xMin', 'X minimum')}
             {numeric('xMax', 'X maximum')}
-            {!o.xTicks && numeric('xStep', 'X interval', 0)}
+            {!o.xTicks && !o.xScale && numeric('xStep', 'X interval', 0)}
           </div>
         )}
         <div className="gk-row">
           {numeric('yMin', 'Y minimum')}
           {numeric('yMax', 'Y maximum')}
-          {!o.yTicks && numeric('yStep', 'Y interval', 0)}
+          {!o.yTicks && !o.yScale && numeric('yStep', 'Y interval', 0)}
         </div>
         {o.view === 'line' && <div className="gk-row">{numeric('maxGap', 'Break line for X gaps above', 0)}</div>}
         {(['xTicks', 'yTicks'] as const).map((key, i) => {
@@ -637,7 +642,7 @@ function MarkerFields({ value, edit, none }: { value: MarkerStyle; edit: (v: Mar
 const fitNames: Record<FitLayer['method'], string> = {
   ols: 'Least squares (OLS)', deming: 'Deming', york: 'York, from the error bars', origin: 'OLS through the origin',
 }
-function FitFields({ fit, edit, color }: { fit?: FitLayer; edit: (fit?: FitLayer) => void; color: string }) {
+function FitFields({ fit, edit, color, log }: { fit?: FitLayer; edit: (fit?: FitLayer) => void; color: string; log: boolean }) {
   const set = (patch: Partial<FitLayer>) => edit(Object.fromEntries(Object.entries({ ...fit!, ...patch }).filter(([, v]) => v !== undefined)) as unknown as FitLayer)
   return (
     <>
@@ -646,8 +651,9 @@ function FitFields({ fit, edit, color }: { fit?: FitLayer; edit: (fit?: FitLayer
         <select
           value={fit?.method ?? ''}
           onChange={(e) => {
-            const { lambda: _, ...rest } = fit ?? {}
-            edit(e.target.value ? { ...rest, method: e.target.value as FitLayer['method'] } : undefined)
+            const { lambda: _, ...rest }: Partial<FitLayer> = fit ?? (log ? { space: 'linear' } : {})
+            const method = e.target.value as FitLayer['method']
+            edit(method ? { ...rest, method, ...(rest.space && (method === 'york' || method === 'origin') ? { space: 'linear' as const } : {}) } : undefined)
           }}
         >
           <option value="">None</option>
@@ -666,6 +672,10 @@ function FitFields({ fit, edit, color }: { fit?: FitLayer; edit: (fit?: FitLayer
       )}
       {fit && (
         <>
+          {(fit.method === 'ols' || fit.method === 'deming') && (
+            <Choice<FitSpace> name="Fitted in" value={fit.space ?? (log ? 'linear' : undefined)} set={(space) => set({ space })}
+              choices={[...(log ? [] : [['', 'Linear space'] as const]), ['linear', log ? 'Linear space' : 'Linear space, and say so'], ['log-log', 'Log–log space'], ['log-y', 'Log of Y'], ['log-x', 'Log of X']]} />
+          )}
           <label>
             Statistics
             <select value={fit.box === false ? 'none' : (fit.box ?? '')} onChange={(e) => edit({ ...fit, box: e.target.value === 'none' ? false : ((e.target.value || undefined) as FitLayer['box']) })}>
@@ -735,7 +745,7 @@ export function ChartSeriesFields({ chart, onChange, palette }: Editable & { pal
             {chart.options.view !== 'bar' && (
               <MarkerFields value={s} edit={patch} none={chart.options.view === 'line' && !s.draw} />
             )}
-            {(s.draw ?? (chart.options.view === 'scatter' && 'points')) === 'points' && <FitFields fit={s.fit} edit={(fit) => patch({ fit })} color={style(s, i).color} />}
+            {(s.draw ?? (chart.options.view === 'scatter' && 'points')) === 'points' && <FitFields fit={s.fit} edit={(fit) => patch({ fit })} color={style(s, i).color} log={!!(chart.options.xScale || chart.options.yScale)} />}
             <Button action={() => patch({ color: undefined, colors: undefined, dash: undefined, marker: undefined, open: undefined })}>Default</Button>
             <Button action={() => patch({ hidden: s.hidden ? undefined : true })}>{s.hidden ? 'Show' : 'Hide'}</Button>
             <Button disabled={i === 0} action={() => move(i - 1)}>

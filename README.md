@@ -274,6 +274,23 @@ These settings work on line and scatter charts, alone or as a panel of a grid. A
 | `options.annotations` | Vertical and horizontal lines. The `label` may be empty, and `color` and `dash` are optional |
 | `publication.referenceLines` | Sloped lines |
 
+### Log axes
+
+Set `options.xScale` or `options.yScale` to `'log'` on a line or scatter chart. Ticks stand at decades, with small ticks at 2 to 9 between them. Shorter ranges also label 2 and 5. Limits, listed ticks, reference lines and shaded ranges must be above zero. Equal axes need the same scale on both. Bars are refused, because they start at zero.
+
+A log axis has no place for zero or a negative value. A chart with such values gives an error that says how many there are. With `nonPositive: 'omit'` they are left out, and the axis title prints how many. An error bar that reaches zero runs to the edge of the plot without a cap.
+
+A fit on a chart with a log axis must say where its line is straight, in `fit.space`:
+
+| `space` | Line | Printed |
+| --- | --- | --- |
+| `linear` | y = a + b·x. It is a curve on log axes | As before |
+| `log-log` | y = a·x^b | Exponent and factor with their intervals |
+| `log-y` | log₁₀ y = a + b·x | Slope and intercept of the logs |
+| `log-x` | y = a + b·log₁₀ x | Slope and intercept |
+
+The box always names the space. In log space, R² and RMSE are those of the logs, a Deming `lambda` is the ratio of error variances of the logs, and points at or below zero are left out and counted. A line fitted to log Y goes through the geometric mean of Y at each X, not the arithmetic mean, so it reads lower than a mean of the values. York and origin fits are linear only.
+
 ### Fitted lines
 
 Give a scatter series a `fit` to draw a line through its points over their X range, with a box of statistics.

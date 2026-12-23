@@ -1,28 +1,39 @@
 /** Line, scatter and bar charts for print. */
-import { fitBand, fitNames, fitText, seriesFit } from './report-fit.js'
+import { fitBand, fitBandAt, fitNames, fitted, fitText, seriesFit } from './report-fit.js'
 import { niceRange, seriesStyle, check, clippedPath, type Point } from './report-core.js'
-import { numbers, reach, steps, together, type Axis, type Reach, type Tick } from './print-axes.js'
+import { numbers, reach, scaleBack, steps, together, type Axis, type Reach, type Tick } from './print-axes.js'
 import type { Corner, Entry, Frame } from './print-layout.js'
 import { paper, uprights, whisker, type Box, type Pen, type Style } from './print-pen.js'
 import type { Publication } from './publication.js'
 import { textWidth } from './report-text.js'
-import { dashOf, drawOf, errorEnds, ranges, type XYChart } from './report-xy.js'
+import { dashOf, drawOf, errorEnds, offLog, ranges, type XYChart } from './report-xy.js'
+
+/** X values along a line: its ends, or enough between them to follow a curve on a log axis. */
+function along(axis: Axis, from: number, to: number, curved = false): number[] {
+  if (!curved) return [from, to]
+  const back = scaleBack({ ...axis, lo: from, hi: to })
+  return [from, ...Array.from({ length: 119 }, (_, i) => back((i + 1) / 120)), to]
+}
 
 export function referenceLines(p: Publication, s: Style, pen: Pen) {
   const lines = (p.referenceLines ?? []).map((r) => ({ ...r, intercept: r.intercept ?? 0, color: r.color ?? s.ink, dash: pen.dash(r.dash ?? '4 3') }))
   const width = Math.max(0.5, s.line * 0.8)
   return {
     entries: lines.filter((r) => r.label?.trim()).map((r): Entry => ({ label: r.label!, color: r.color, mark: 'line', dash: r.dash, width })),
-    draw(b: Box, to: Pen, x: Axis) {
+    draw(b: Box, to: Pen, x: Axis, y: Axis) {
+      const curved = x.log || y.log
+      const line = (r: { slope: number; intercept: number }) => along(x, x.lo, x.hi, curved).map((v) => [v, r.slope * v + r.intercept]).filter(([, w]) => !y.log || w > 0).map(([v, w]): Point => [b.x(v), b.y(w)])
       for (const r of lines) {
-        const at = (v: number): Point => [b.x(v), b.y(r.slope * v + r.intercept)]
-        to.path([at(x.lo), at(x.hi)], b, r.color, width, r.dash)
+        const points = line(r)
+        if (points.length > 1) to.path(points, b, r.color, width, r.dash)
       }
       if (s.legend !== 'none') return
       // Without a legend each label sits beside the upper end of its line.
       for (const r of lines) {
         if (!r.label?.trim()) continue
-        const ends = [x.lo, x.hi].map((v): Point => [b.x(v), b.y(r.slope * v + r.intercept)])
+        let ends = line(r)
+        if (curved) ends = ends.filter(([u, v]) => u >= b.left - 0.01 && u <= b.right + 0.01 && v >= b.top - 0.01 && v <= b.bottom + 0.01).filter((_, i, all) => i === all.length - 1 || i === Math.max(0, all.length - 9))
+        if (ends.length < 2) continue
         const inside = clippedPath(ends, b, String).match(/-?[\d.]+(?:e-?\d+)?/g)?.map(Number)
         if (!inside || inside.length < 4) continue
         const [u, v] = inside[1] < inside[3] ? inside : inside.slice(2)
@@ -45,24 +56,36 @@ export function xyFrame(chart: XYChart, p: Publication, s: Style, pen: Pen): Fra
   const format = o.yFormat === 'percent' ? (v: number) => v + '%' : o.yFormat === 'currency'
     ? (v: number) => v.toLocaleString('en-CA', { style: 'currency', currency: 'CAD' }) : undefined
   const equal = p.aspect?.mode === 'equal'
+  /** Whether a point has a place on the axes, which zero has not on a log axis. */
+  const shows = (u: number, v: number) => (!o.xScale || u > 0) && (!o.yScale || v > 0)
   let x: Axis = { lo: x0, hi: x1, title: o.xLabel, reverse: flip }
   let y: Axis = { lo: y0, hi: y1, title: o.yLabel, format }
   if (!bars) {
     let lo = Infinity, hi = -Infinity
     let left = Infinity, right = -Infinity
     for (const t of visible) t.points.forEach(([u, v], i) => {
-      const [a, b] = errorEnds(u, t.xErrors?.[i]), [c, d] = errorEnds(v, t.yErrors?.[i])
+      if (!shows(u, v)) return
+      let [a, b] = errorEnds(u, t.xErrors?.[i]), [c, d] = errorEnds(v, t.yErrors?.[i])
+      // An error bar that reaches zero has no lower end on a log axis, and does not set its range.
+      if (o.xScale && a <= 0) a = u
+      if (o.yScale && c <= 0) c = v
       left = Math.min(left, a)
       right = Math.max(right, b)
       lo = Math.min(lo, c)
       hi = Math.max(hi, d)
     })
+    check(lo <= hi, 'no values above zero for a log axis')
     const pad = o.view === 'scatter'
-    const across: Reach = { lo: left, hi: right, min: o.xMin, max: o.xMax, pad, round: pad && !o.xStep && !o.xTicks }
-    const up: Reach = { lo, hi, min: o.yMin, max: o.yMax, pad, round: !o.yStep && !o.yTicks }
+    check(!equal || !o.xScale === !o.yScale, 'equal axes need the same scale on X and Y')
+    const across: Reach = { log: !!o.xScale, lo: left, hi: right, min: o.xMin, max: o.xMax, pad, round: pad && !o.xStep && !o.xTicks }
+    const up: Reach = { log: !!o.yScale, lo, hi, min: o.yMin, max: o.yMax, pad, round: !o.yStep && !o.yTicks }
     const [a, b] = equal ? [together(across, up), together(across, up)] : [reach(across), reach(up)]
     x = { ...x, lo: a[0], hi: a[1] }
     y = { ...y, lo: b[0], hi: b[1] }
+    const off = offLog(visible.flatMap((v) => v.points), o)
+    const noted = (title = '', n: number) => (n ? `${title} (${n} at or below zero not shown)`.trim() : title || undefined)
+    if (o.xScale) x = { ...x, log: true, auto: 'decades', title: noted(o.xLabel, off.x) }
+    if (o.yScale) y = { ...y, log: true, auto: 'decades', title: noted(o.yLabel, off.y) }
   } else if (o.dataLabels && !o.stacked) {
     // Values stand past the ends of the bars and need room there.
     const span = (y1 - y0) * (flip ? 0.14 : 0.08)
@@ -169,16 +192,16 @@ export function xyFrame(chart: XYChart, p: Publication, s: Style, pen: Pen): Fra
       }
       if (bars) drawBars(b, pen)
       else {
-        refs.draw(b, pen, x)
+        refs.draw(b, pen, x, y)
         const spans = fits.map((f) => {
-          const xs = f.v.points.map((t) => t[0])
+          const xs = f.v.points.map((t) => t[0]).filter((v) => !x.log || v > 0)
           const from = Math.max(x.lo, xs.reduce((a, v) => Math.min(a, v), Infinity)), to = Math.min(x.hi, xs.reduce((a, v) => Math.max(a, v), -Infinity))
           return { ...f, from, to }
         })
         for (const { fit, result, color, from, to } of spans) {
           if (!fit.band || to <= from) continue
           const held = (v: number) => b.y(Math.max(y.lo, Math.min(y.hi, v)))
-          const band = fitBand(result, from, to)
+          const band = !x.log && !y.log && !result.space ? fitBand(result, from, to) : fitBandAt(result, along(x, from, to, true))
           pen.area([...band.map(([u, low]): Point => [b.x(u), held(low)]), ...band.map(([u, , high]): Point => [b.x(u), held(high)]).reverse()], color, 0.18)
         }
         let marks = 0
@@ -192,7 +215,7 @@ export function xyFrame(chart: XYChart, p: Publication, s: Style, pen: Pen): Fra
           }
           v.points.forEach(([u, w], j) => {
             const error = v.yErrors![j]
-            if (error == null || u < x.lo || u > x.hi) shade()
+            if (error == null || u < x.lo || u > x.hi || !shows(u, w)) shade()
             else run.push({ at: b.x(u), ends: errorEnds(w, error) })
           })
           shade()
@@ -202,8 +225,10 @@ export function xyFrame(chart: XYChart, p: Publication, s: Style, pen: Pen): Fra
           const dots = (some: Point[]) => some.filter(inside).forEach(([a, c]) => { pen.dot(a, c, color, v.marker, v.open, { size: v.markerSizePt }); marks++ })
           v.points.forEach((point, j) => {
             if (!inside(points[j])) return
-            if (v.xErrors?.[j] != null) whisker(pen, b, points[j][1], errorEnds(point[0], v.xErrors[j]), color, true)
-            if (v.yErrors?.[j] != null && !v.band) whisker(pen, b, points[j][0], errorEnds(point[1], v.yErrors[j]), color)
+            // On a log axis a bar that reaches zero runs to the edge, without a cap.
+            const reached = ([from, to]: [number, number], axis: Axis): [number, number] => [axis.log && from <= 0 ? axis.lo / 10 : from, to]
+            if (v.xErrors?.[j] != null) whisker(pen, b, points[j][1], reached(errorEnds(point[0], v.xErrors[j]), x), color, true)
+            if (v.yErrors?.[j] != null && !v.band) whisker(pen, b, points[j][0], reached(errorEnds(point[1], v.yErrors[j]), y), color)
           })
           if (draw === 'points') {
             dots(points)
@@ -211,15 +236,23 @@ export function xyFrame(chart: XYChart, p: Publication, s: Style, pen: Pen): Fra
           }
           let start = 0
           for (let j = 1; j <= points.length; j++) {
-            if (j < points.length && (!o.maxGap || Math.abs(v.points[j][0] - v.points[j - 1][0]) <= o.maxGap)) continue
+            const on = shows(...v.points[j - 1])
+            if (j < points.length && on && shows(...v.points[j]) && (!o.maxGap || Math.abs(v.points[j][0] - v.points[j - 1][0]) <= o.maxGap)) continue
+            if (!on) {
+              start = j
+              continue
+            }
             if (j === start + 1) dots([points[start]])
             else if (pen.path(points.slice(start, j), b, color, v.lineWidthPt ?? s.line, dash)) marks++
             start = j
           }
           if (draw === 'both') dots(points)
         }
-        for (const { result: r, color, dash, width, from, to } of spans)
-          if (to > from) pen.path([from, to].map((v): Point => [b.x(v), b.y(r.slope * v + r.intercept)]), b, color, width, dash)
+        for (const { result: r, color, dash, width, from, to } of spans) {
+          if (to <= from) continue
+          const line = along(x, from, to, !!(x.log || y.log || r.space)).map((v): Point => [v, fitted(r, v)]).filter(([, w]) => !y.log || w > 0)
+          if (line.length > 1) pen.path(line.map(([v, w]): Point => [b.x(v), b.y(w)]), b, color, width, dash)
+        }
         check(marks, 'no measurements inside the selected range')
       }
       const notes = o.annotations ?? []
