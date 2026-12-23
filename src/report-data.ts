@@ -1,6 +1,7 @@
 import { check, reportLimits, type Point } from './report-core.js'
 import { plainText } from './rich-text.js'
 import { errorEnds, readXYChart, type XYChart, type XYSeries } from './report-xy.js'
+import { parseTime, timeText } from './report-time.js'
 import type { DistributionChart } from './report-distribution.js'
 
 const decimal = /^[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?$/
@@ -35,6 +36,11 @@ function selection(input: string, bins = false, limit: number = reportLimits.poi
 export function pasteXYSeries(chart: XYChart, input: string, index: number, name = ''): XYChart {
   check(Number.isInteger(index) && index >= 0 && index <= chart.series.length, 'choose a series')
   const series = chart.series.slice()
+  if (chart.options.xScale === 'time') input = input.split('\n').map((line, i) => line.replace(/^\s*([^\t,;]+)/, (cell) => {
+    const at = parseTime(cell)
+    check(at !== undefined || !line.trim(), `Row ${i + 1} needs a date such as 2024-03-05 or 2024-03-05 14:30 in its first column. Paste without headings.`)
+    return String(at)
+  })).join('\n')
   const rows = selection(input, false, series[index]?.density ? reportLimits.density : reportLimits.points)
   const points = rows.map(([x, y]): Point => [x, y])
   // Errors describe the measurements they came with.
@@ -91,15 +97,16 @@ export function csvRow(...cells: (string | number)[]) {
   }).join(',')
 }
 
-/** Lower and upper ends of the error bars of a chart that has any. */
+/** What some charts have beside X and Y: the ends of error bars, a value for the colour, and the axis. */
 export function errorColumns(chart: XYChart) {
   const axes = ([['xErrors', 0, 'X'], ['yErrors', 1, 'Y']] as const).filter(([key]) => chart.series.some(s => s[key]))
+  const coloured = chart.series.some(s => s.colorValues), right = chart.series.some(s => s.axis)
   return {
-    headers: axes.flatMap(([, , name]) => [name + ' lower', name + ' upper']),
-    cells: (s: XYSeries, i: number): (string | number)[] => axes.flatMap(([key, axis]): (string | number)[] => {
+    headers: [...axes.flatMap(([, , name]) => [name + ' lower', name + ' upper']), ...(coloured ? [chart.options.colorScale?.label || 'Colour value'] : []), ...(right ? ['Axis'] : [])],
+    cells: (s: XYSeries, i: number): (string | number)[] => [...axes.flatMap(([key, axis]): (string | number)[] => {
       const error = s[key]?.[i]
       return error == null ? ['', ''] : errorEnds(s.points[i][axis], error)
-    }),
+    }), ...(coloured ? [s.colorValues?.[i] ?? ''] : []), ...(right ? [s.axis ? chart.options.y2Label || 'Right' : chart.options.yLabel || 'Left'] : [])],
   }
 }
 
@@ -108,9 +115,8 @@ export function chartCells(chart: XYChart | DistributionChart, columns: { low?: 
   const lines: (string | number)[][] = []
   if (chart.kind === 'xy') {
     const errors = errorColumns(chart)
-    const coloured = chart.series.some((s) => s.colorValues)
-    lines.push(['Series', chart.options.xLabel || 'X', chart.options.yLabel || 'Y', ...errors.headers, ...(coloured ? [chart.options.colorScale?.label || 'Colour value'] : [])])
-    for (const s of chart.series) s.points.forEach(([x, y], i) => lines.push([s.name, chart.options.categories?.[x] ?? x, y, ...errors.cells(s, i), ...(coloured ? [s.colorValues?.[i] ?? ''] : [])]))
+    lines.push(['Series', chart.options.xLabel || 'X', chart.options.yLabel || 'Y', ...errors.headers])
+    for (const s of chart.series) s.points.forEach(([x, y], i) => lines.push([s.name, chart.options.categories?.[x] ?? (chart.options.xScale === 'time' ? timeText(x) : x), y, ...errors.cells(s, i)]))
   } else {
     const { low = 'Low', high = 'High', value = 'Value' } = columns
     const first = chart.series[0]

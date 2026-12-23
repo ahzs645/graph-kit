@@ -22,7 +22,7 @@ export interface Entry {
   width?: number
   /** Marker diameter, when it is not the figure's own. */
   size?: number
-  /** Of a filled patch. */
+  /** Of a filled patch or of the markers. */
   opacity?: number
 }
 /** A scale of colours beside the plot. */
@@ -79,10 +79,10 @@ export function drawLegend(pen: Pen, rows: ReturnType<typeof legendRows>, x: num
   for (const { entry: e, lines, ...c } of rows.placed) {
     const l = x + c.x, mid = y + c.y + size * 0.62
     if (e.mark === 'fill') pen.rect(l, mid - size * 0.35, rows.sample, size * 0.7, e.color, e.opacity ?? 0.3)
-    else if (e.mark === 'bar') pen.rect(l + rows.sample * 0.2, mid - size * 0.35, rows.sample * 0.6, size * 0.7, e.color)
+    else if (e.mark === 'bar') pen.rect(l + rows.sample * 0.2, mid - size * 0.35, rows.sample * 0.6, size * 0.7, e.color, e.opacity)
     else {
       if (e.mark === 'line') pen.line(l, mid, l + rows.sample, mid, e.color, e.width ?? line, e.dash)
-      if (e.mark === 'dot' || e.dots) pen.dot(l + rows.sample / 2, mid, e.color, e.shape, e.open, { size: e.size })
+      if (e.mark === 'dot' || e.dots) pen.dot(l + rows.sample / 2, mid, e.color, e.shape, e.open, { size: e.size, opacity: e.opacity === undefined ? undefined : Math.max(0.5, e.opacity) })
     }
     lines.forEach((t, i) => pen.text(t, l + rows.sample + rows.gap, y + c.y + size * (0.95 + i * 1.2), { anchor: 'start', room: c.w - rows.sample - rows.gap + 0.01 }))
   }
@@ -433,7 +433,7 @@ function border(pen: Pen, f: Frame, q: Pick<Plan, 'x' | 'y' | 'y2'>, b: Box, tic
   const values = (ticks: Tick[]) => ticks.map((t) => t.value)
   at(f.x, values(q.x.ticks), tick, false)
   at(f.y, values(q.y.ticks), tick, true)
-  if (s.minor || f.x.log) at(f.x, q.x.minor ?? minorTicks(f.x, q.x.ticks), tick * 0.55, false)
+  if (s.minor || f.x.log || f.x.auto) at(f.x, q.x.minor ?? minorTicks(f.x, q.x.ticks), tick * 0.55, false)
   if (s.minor || f.y.log) at(f.y, q.y.minor ?? minorTicks(f.y, q.y.ticks), tick * 0.55, true)
   if (!f.y2 || !q.y2) return
   const right = (vs: number[], long: number) => { for (const v of vs) pen.line(b.right, b.y2(v), b.right - way * long, b.y2(v), s.ink) }

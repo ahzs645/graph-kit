@@ -3,6 +3,7 @@ import type { Extent } from './analysis.js'
 import { check, grouped, niceRange, niceTicks } from './report-core.js'
 import { textWidth, wrapText, type Type } from './report-text.js'
 import { tidy } from './print-pen.js'
+import { moments, timeLabels, timeSteps } from './report-time.js'
 
 export type Tick = { value: number; label: string }
 export interface Axis {
@@ -123,6 +124,32 @@ function decadeLabels(axis: Axis, length: number, room: (ticks: Tick[]) => boole
   return { ticks, lines: ticks.map((t) => [t.label]), shown: ticks.map(() => true), turned: false, minor }
 }
 
+/** Ticks of a date axis at the finest step whose labels have room. */
+function dateLabels(axis: Axis, width: number, type: Type): Labels {
+  const at = scale(axis, 0, width), gap = type.size * 0.7
+  const wide = (v = '') => textWidth(v, type)
+  let found: Labels | undefined
+  for (const { unit, every, long, between } of timeSteps) {
+    if (span(axis) / long > 40) continue
+    const values = moments(unit, every, axis.lo, axis.hi)
+    if (values.length < 2 && found) break
+    const lines = timeLabels(unit, values)
+    // The first label may give up its second line to the next one, which says as much.
+    const seconds = lines.flatMap((l, i) => (l[1] ? [i] : []))
+    const clash = (i: number, j: number, k: number) => Math.abs(at(values[j]) - at(values[i])) < (wide(lines[i][k]) + wide(lines[j][k])) / 2 + gap
+    if (seconds.length > 1 && clash(seconds[0], seconds[1], 1)) lines[seconds.shift()!].pop()
+    if (values.some((_, i) => i && clash(i - 1, i, 0)) || seconds.some((j, i) => i && clash(seconds[i - 1], j, 1))) continue
+    const minor = between.map(([u, n]) => moments(u, n, axis.lo, axis.hi)).find((v) => v.length > 1 && (at(v[v.length - 1]) - at(v[0])) / (v.length - 1) >= type.size * 0.35)
+    found = { ticks: values.map((value, i) => ({ value, label: lines[i].join(' ') })), lines, shown: values.map(() => true), turned: false, minor: minor?.filter((v) => !values.includes(v)) ?? [] }
+    if (values.length > 1) return found
+  }
+  if (found && found.ticks.length) return found
+  // A range without a round moment in it names its ends.
+  const ends = [axis.lo, axis.hi]
+  const lines = timeLabels('minute', ends)
+  return { ticks: ends.map((value, i) => ({ value, label: lines[i].join(' ') })), lines, shown: [true, true], turned: false, minor: [] }
+}
+
 /** Labels under a plot: on one line, wrapped, or turned on end, and thinned when even that is too tight. */
 export function bottomLabels(axis: Axis, width: number, type: Type): Labels {
   const at = scale(axis, 0, width)
@@ -131,6 +158,7 @@ export function bottomLabels(axis: Axis, width: number, type: Type): Labels {
     ticks.every((t, i) => !i || Math.abs(at(t.value) - at(ticks[i - 1].value)) >= (widths[i] + widths[i - 1]) / 2 + gap)
   const measure = (lines: string[][]) => lines.map((l) => Math.max(...l.map((v) => textWidth(v, type))))
   if (!axis.fixed && axis.auto === 'decades') return decadeLabels(axis, width, (t) => fits(t, t.map((v) => textWidth(v.label, type))), type)
+  if (!axis.fixed && axis.auto === 'time') return dateLabels(axis, width, type)
   if (!axis.fixed) {
     let ticks: Tick[] = []
     for (let n = Math.max(1, Math.min(6, Math.floor(width / (type.size * 3)))); n >= 1; n--) {

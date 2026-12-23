@@ -1,5 +1,6 @@
 /** Small labelled controls that give undefined for an empty value. */
 import type { ReactNode } from 'react'
+import { parseTime } from '../report-time.js'
 
 export function Num({ name, value, set, placeholder = 'Auto', ...more }: {
   name: ReactNode; value: number | undefined; set: (v: number | undefined) => void; placeholder?: string; min?: number; max?: number; step?: number | 'any'; title?: string; disabled?: boolean
@@ -64,6 +65,17 @@ export function Dash({ name = 'Line style', value, usual, set }: { name?: string
           </option>
         ))}
       </select>
+    </label>
+  )
+}
+/** A position on an axis: a number, or a day on a date axis. */
+export function Position({ name, value, set, time, placeholder = 'Auto' }: { name: string; value: number | undefined; set: (v: number | undefined) => void; time?: boolean; placeholder?: string }) {
+  if (!time) return <Num name={name} value={value} set={set} placeholder={placeholder} />
+  const day = value === undefined || Math.abs(value) > 8.6e15 ? '' : new Date(value).toISOString().slice(0, 10)
+  return (
+    <label>
+      {name}
+      <input type="date" value={day} onChange={(e) => set(e.target.value ? parseTime(e.target.value) : undefined)} />
     </label>
   )
 }

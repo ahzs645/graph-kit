@@ -268,6 +268,7 @@ These settings work on line and scatter charts, alone or as a panel of a grid. A
 | `draw` on a series | `points`, `line` or `both`, whatever the view. A line over a scatter plot is solid unless it has a `dash` |
 | `order` on a series | Higher numbers are drawn on top. The legend keeps the order of the list. Fitted lines are drawn after all series |
 | `lineWidthPt`, `markerSizePt` on a series | Sizes for one series |
+| `opacity` on a series | 0.05 to 1, so that crowded markers show where they pile up |
 | `band: true` on a series | Shade between the ends of its `yErrors` instead of drawing a bar at each point. A null error leaves a gap |
 | `labels` on a series | `[{ point: 5, text: 'Darkest group' }]`, up to 100. `point` counts from 0. Each label takes a side that is free, or the `side` you give |
 | `options.shades` | Up to 16 ranges, `{ axis: 'x', from: 1.9, to: 2.6, label: 'Range used' }`. Without one end a range reaches the edge. The label is a legend entry. On bars, use the numeric axis |
@@ -316,6 +317,20 @@ A fit on a chart with a log axis must say where its line is straight, in `fit.sp
 | `log-x` | y = a + b·log₁₀ x | Slope and intercept |
 
 The box always names the space. In log space, R² and RMSE are those of the logs, a Deming `lambda` is the ratio of error variances of the logs, and points at or below zero are left out and counted. A line fitted to log Y goes through the geometric mean of Y at each X, not the arithmetic mean, so it reads lower than a mean of the values. York and origin fits are linear only.
+
+### Dates
+
+With `options.xScale: 'time'`, X holds dates. Write them as `2024-03`, `2024-03-05` or `2024-03-05 14:30`, or give milliseconds since 1970. All dates are in UTC unless they name a zone. Day-first and month-first dates such as 05/03/2024 are refused, because nothing says which they are. Limits, listed ticks, vertical lines and shaded ranges take the same dates, and `maxGap` is in milliseconds.
+
+The axis picks the finest step of minutes, hours, days, Mondays, months or years whose labels have room. The month, day or year goes on a second line where it changes. Small ticks mark the steps between. Bars can stand on dates too. Fits, sloped lines and 1:1 shapes need a numeric X axis. For a trend, give X as years.
+
+### A right-hand axis
+
+A series with `axis: 'right'` is measured on a second Y axis. Its settings are `y2Label`, `y2Min`, `y2Max` and `y2Scale: 'log'`, and the legend marks its series with "(right axis)". The two scales are free of each other, so where two lines cross means nothing. Two panels with a shared X axis avoid that reading. Horizontal lines and shaded ranges of Y are on the left axis.
+
+### Stacked areas
+
+`options.stacked: true` on a line chart piles its series into areas. Every series needs the same X values, in rising order, and values of zero or more. A series with a `draw` setting is not stacked and lies over the areas, for example a measured total with `draw: 'both'`. Set `yMin: 0` to see whole areas.
 
 ### Fitted lines
 

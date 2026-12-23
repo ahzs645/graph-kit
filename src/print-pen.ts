@@ -186,11 +186,11 @@ export function uprights(pen: Pen, b: Box, marks: readonly { value: number; labe
 }
 
 /** An interval with caps as wide as the marker it belongs to. */
-export function whisker(pen: Pen, b: Box, at: number, ends: Extent, stroke: string, level = false) {
+export function whisker(pen: Pen, b: Box, at: number, ends: Extent, stroke: string, level = false, up = b.y) {
   const { rule, marker } = pen.s
   const half = marker / 2
   const [from, to] = level ? [b.left, b.right] : [b.top, b.bottom]
-  const [p, q] = ends.map(level ? b.x : b.y)
+  const [p, q] = ends.map(level ? b.x : up)
   pen.path(level ? [[p, at], [q, at]] : [[at, p], [at, q]], b, stroke, rule)
   for (const v of [p, q]) {
     if (v < from - 0.01 || v > to + 0.01) continue

@@ -54,7 +54,7 @@ test('zero and below is refused by name, or left out and counted', () => {
   assert.equal(line.match(/<path[^>]*stroke="#aa0000"/g).length, 2)
   for (const [options, message] of [
     [{ xMin: 0 }, /limits, ticks, lines and ranges of a log X axis are above zero/], [{ yStep: 2 }, /no even interval/], [{ view: 'bar' }, /bars start at zero/],
-    [{ annotations: [{ axis: 'y', value: 0, label: 'z' }] }, /above zero/], [{ xScale: 'sqrt' }, /linear or log/],
+    [{ annotations: [{ axis: 'y', value: 0, label: 'z' }] }, /above zero/], [{ xScale: 'sqrt' }, /linear, log or time/],
   ]) assert.throws(() => readChart(chart({}, options)), message)
 })
 

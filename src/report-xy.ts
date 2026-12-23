@@ -1,3 +1,4 @@
+import { withTimes } from './report-time.js'
 import { readColorScale, type ColorScale } from './report-color.js'
 import { readMarker, labelBody, shownLength, grouped, niceRange, niceTicks, outlinedLabel, type ReportFont, check, color, escape, frameOptions, label, number, px, readStyle, record, renderSeriesLine, reportLimits, seriesStyle } from './report-core.js'
 import type { FrameOptions, MarkerStyle, Point, SeriesStyle } from './report-core.js'
@@ -54,6 +55,10 @@ export interface XYSeries extends SeriesStyle, MarkerStyle {
   labels?: PointLabel[]
   /** Shade between the ends of the Y errors along the series instead of a bar at each point. */
   band?: boolean
+  /** 0.05 to 1, of the markers and of a stacked area. */
+  opacity?: number
+  /** Measured on the right-hand axis. */
+  axis?: 'right'
   /** Draw cells instead of the points. */
   density?: Density
   /** A third variable, one value for each point, coloured by `options.colorScale`. Null has no value. */
@@ -85,9 +90,15 @@ export interface XYChart {
     shades?: ChartShade[]
     /** For series with `density` or `colorValues`. */
     colorScale?: ColorScale
-    /** Log axes are for line and scatter charts. */
-    xScale?: 'log'
+    /** Log axes are for line and scatter charts. A time axis holds milliseconds since 1970 in UTC, and written dates such
+     * as 2024-03-05 are read into them. */
+    xScale?: 'log' | 'time'
     yScale?: 'log'
+    /** The right-hand axis, for series with axis: 'right'. */
+    y2Label?: string
+    y2Min?: number
+    y2Max?: number
+    y2Scale?: 'log'
     /** A log axis has no place for zero or less. Such values are refused, or with 'omit' left out and counted on the
      * axis title. */
     nonPositive?: 'omit'
@@ -102,7 +113,7 @@ export function readXYChart(input: unknown): XYChart {
 }
 
 function parseChart(input: unknown) {
-  const data = record(input)
+  const data = withTimes(record(input))
   check(data.kind === 'xy' && data.version === 1, 'unsupported chart kind or version')
   const raw = record(data.options)
   const { view } = raw
@@ -123,7 +134,7 @@ function parseChart(input: unknown) {
   if (raw.description !== undefined) options.description = label(raw.description)
   for (const key of ['horizontal', 'stacked'] as const) {
     if (raw[key] === undefined) continue
-    check(view === 'bar' && typeof raw[key] === 'boolean', key + ' requires bars')
+    check((view === 'bar' || (key === 'stacked' && view === 'line')) && typeof raw[key] === 'boolean', key + (key === 'stacked' ? ' requires bars or lines' : ' requires bars'))
     options[key] = raw[key]
   }
   for (const key of ['xStep', 'yStep', 'maxGap'] as const) {
@@ -209,14 +220,32 @@ function parseChart(input: unknown) {
   const spec: XYChart = { kind: 'xy', version: 1, series, options }
   if (data.source !== undefined) spec.source = label(data.source)
   if (data.publication !== undefined) spec.publication = readPublication(data.publication, view)
+  checkAxes(spec)
   return { spec, domain: ranges(spec) }
 }
 
 function readScales(raw: Record<string, unknown>, o: XYChart['options']) {
+  if (raw.y2Label !== undefined) o.y2Label = label(raw.y2Label)
+  for (const key of ['y2Min', 'y2Max'] as const) {
+    if (raw[key] === undefined) continue
+    check(number(raw[key]), 'invalid ' + key)
+    o[key] = raw[key] as number
+  }
+  if (raw.y2Scale !== undefined && raw.y2Scale !== 'linear') {
+    check(raw.y2Scale === 'log', 'the right Y scale is linear or log')
+    check((o.y2Min ?? 1) > 0 && (o.y2Max ?? 1) > 0, 'limits of a log right Y axis are above zero')
+    o.y2Scale = 'log'
+  }
   for (const axis of ['x', 'y'] as const) {
     const key = `${axis}Scale` as const, scale = raw[key]
     if (scale === undefined || scale === 'linear') continue
-    check(scale === 'log', `the ${axis.toUpperCase()} scale is linear or log`)
+    if (axis === 'x' && scale === 'time') {
+      check(!o.categories && !o.xStep, 'a date axis chooses its own interval. List its ticks to have others')
+      o.xScale = 'time'
+      continue
+    }
+    check(scale === 'log', axis === 'x' ? 'the X scale is linear, log or time' : 'the Y scale is linear or log')
+    check(axis === 'x' || !o.stacked, 'stacked areas start at zero, which a log axis does not have')
     check(o.view !== 'bar', 'bars start at zero, which a log axis does not have. Use points')
     o[key] = 'log'
     const name = axis.toUpperCase()
@@ -227,9 +256,11 @@ function readScales(raw: Record<string, unknown>, o: XYChart['options']) {
   }
   if (raw.nonPositive === undefined || raw.nonPositive === 'refuse') return
   check(raw.nonPositive === 'omit', 'values at or below zero are refused or omitted')
-  if (o.xScale || o.yScale) o.nonPositive = 'omit'
+  if (o.xScale === 'log' || o.yScale || o.y2Scale) o.nonPositive = 'omit'
 }
-function checkLogs({ name, points, fit }: XYSeries, { xScale, yScale, nonPositive }: XYChart['options']) {
+const logsOf = ({ xScale, yScale, y2Scale }: XYChart['options'], s: Pick<XYSeries, 'axis'>) => ({ x: xScale === 'log', y: (s.axis ? y2Scale : yScale) === 'log' })
+function checkLogs(s: XYSeries, o: XYChart['options']) {
+  const { name, points, fit } = s, { nonPositive } = o, { x: xScale, y: yScale } = logsOf(o, s)
   if (!xScale && !yScale) return
   check(!fit || fit.space, `say where the line of "${name}" is fitted: set its space to linear, log-log, log-y or log-x`)
   if (nonPositive) return
@@ -239,8 +270,39 @@ function checkLogs({ name, points, fit }: XYSeries, { xScale, yScale, nonPositiv
   }
 }
 /** Points without a place on a log axis, counted by the axis that has none for them. */
-export function offLog(points: readonly Point[], { xScale, yScale }: XYChart['options']) {
-  return { x: xScale ? points.filter((p) => p[0] <= 0).length : 0, y: yScale ? points.filter((p) => p[1] <= 0).length : 0 }
+export function offLog(series: readonly XYSeries[], o: XYChart['options']) {
+  const count = (some: readonly XYSeries[], i: 0 | 1, log: boolean) => (log ? some.reduce((n, s) => n + s.points.filter((p) => p[i] <= 0).length, 0) : 0)
+  return { x: count(series, 0, o.xScale === 'log'), y: count(series.filter((s) => !s.axis), 1, !!o.yScale), y2: count(series.filter((s) => s.axis), 1, !!o.y2Scale) }
+}
+/** Series that are piled into areas: those of a stacked line chart that do not say how they are drawn. */
+export const isStacked = (s: XYSeries, o: XYChart['options']) => !!o.stacked && o.view === 'line' && !s.draw
+
+/** What the parts of a chart ask of each other. */
+function checkAxes(spec: XYChart) {
+  const { series, options: o, publication: p } = spec
+  const right = series.filter((s) => s.axis), mode = p?.aspect?.mode
+  if (right.length) {
+    check(right.length < series.length, 'a right-hand axis needs a series on the left as well')
+    check(mode !== 'equal' && mode !== 'units', 'a chart with a right-hand axis has no 1:1 or unit shape. Choose a free shape or a width and height')
+  }
+  if (o.xScale === 'time') {
+    check(mode !== 'equal' && mode !== 'units', 'a date axis has no 1:1 or unit shape. Choose a free shape or a width and height')
+    check(!p?.referenceLines?.length, 'a sloped line needs a numeric X axis, not dates')
+    check(!series.some((s) => s.fit), 'a fit needs a numeric X axis, not dates. Give X as years, or another unit of time, to fit a trend')
+    check(!series.some((s) => s.xErrors), 'a date axis takes no X errors')
+  }
+  if (!o.stacked || o.view !== 'line') return
+  const areas = series.filter((s) => isStacked(s, o))
+  check(areas.length, 'nothing to stack. Series with a draw setting lie over the areas')
+  const [first] = areas
+  for (const s of areas) {
+    const say = `stacked areas need the same X values in every series, and "${s.name}" differs from "${first.name}". Fill the gaps, or draw it as a line`
+    check(s.points.length === first.points.length && s.points.every((q, i) => q[0] === first.points[i][0]), say)
+    check(s.points.length > 1 && s.points.every((q, i) => !i || q[0] > s.points[i - 1][0]), 'stacked areas need two or more X values in rising order')
+    check(s.points.every((q) => q[1] >= 0), `stacked areas need values of zero or more, and "${s.name}" has some below`)
+    check(!s.axis && !s.yErrors && !s.xErrors, 'stacked areas have no error bars and stand on the left axis')
+  }
+  check(!o.maxGap, 'stacked areas have no gaps')
 }
 
 const within = (value: unknown, min: number, max: number, name: string) => {
@@ -252,8 +314,8 @@ const dashes = (value: unknown) => {
   return value
 }
 function readLayers(s: Record<string, unknown>, count: number, view: string) {
-  const out: Pick<XYSeries, 'draw' | 'order' | 'lineWidthPt' | 'markerSizePt' | 'labels' | 'band'> = {}
-  for (const key of ['draw', 'order', 'lineWidthPt', 'markerSizePt', 'labels', 'band'] as const) check(s[key] === undefined || view !== 'bar', key + ' needs a line or scatter chart')
+  const out: Pick<XYSeries, 'draw' | 'order' | 'lineWidthPt' | 'markerSizePt' | 'labels' | 'band' | 'opacity' | 'axis'> = {}
+  for (const key of ['draw', 'order', 'lineWidthPt', 'markerSizePt', 'labels', 'band', 'axis'] as const) check(s[key] === undefined || view !== 'bar' || s[key] === 'left', key + ' needs a line or scatter chart')
   if (s.draw !== undefined) {
     check(seriesDraws.includes(s.draw as SeriesDraw), 'a series is drawn as points, line or both')
     out.draw = s.draw as SeriesDraw
@@ -261,6 +323,14 @@ function readLayers(s: Record<string, unknown>, count: number, view: string) {
   if (s.order !== undefined) out.order = within(s.order, -100, 100, 'the draw order')
   if (s.lineWidthPt !== undefined) out.lineWidthPt = within(s.lineWidthPt, 0.25, 6, 'a line width')
   if (s.markerSizePt !== undefined) out.markerSizePt = within(s.markerSizePt, 0.5, 20, 'a marker size')
+  if (s.opacity !== undefined) {
+    check(view !== 'bar', 'opacity needs a line or scatter chart')
+    out.opacity = within(s.opacity, 0.05, 1, 'opacity')
+  }
+  if (s.axis !== undefined && s.axis !== 'left') {
+    check(s.axis === 'right', 'a series is on the left or the right axis')
+    out.axis = 'right'
+  }
   if (s.band !== undefined) {
     check(typeof s.band === 'boolean' && (!s.band || s.yErrors !== undefined), 'a band is drawn from yErrors')
     if (s.band) out.band = true
@@ -307,12 +377,12 @@ function readColours(s: Record<string, unknown>, count: number, view: string) {
 /** Whether a chart holds something that only the publication renderer draws. */
 export const needsPrint = ({ series, options: o }: XYChart): boolean =>
   !!o.shades?.length || !!o.xScale || !!o.yScale || !!o.annotations?.some((a) => a.color || a.dash !== undefined || !a.label.trim()) ||
-  series.some((s) => s.marker || s.open || s.xErrors || s.yErrors || s.fit || s.draw || s.order || s.lineWidthPt || s.markerSizePt || s.labels?.length || s.band || s.density || s.colorValues)
+  series.some((s) => s.marker || s.open || s.xErrors || s.yErrors || s.fit || s.draw || s.order || s.lineWidthPt || s.markerSizePt || s.labels?.length || s.band || s.density || s.colorValues || s.axis || s.opacity) || (o.view === 'line' && !!o.stacked)
 
 /** How a series is drawn when it does not say: as the view, and with points on a line that has a marker. */
 export const drawOf = (s: XYSeries, view: string): SeriesDraw => s.draw ?? (view === 'scatter' ? 'points' : s.marker ? 'both' : 'line')
-/** The dash of a series. Curves over a scatter plot are solid unless they say otherwise. */
-export const dashOf = (s: XYSeries, view: string): Partial<SeriesStyle> => (view === 'scatter' && s.draw && s.dash === undefined ? { ...s, dash: '' } : s)
+/** The dash of a series. Curves over a scatter plot or over areas are solid unless they say otherwise. */
+export const dashOf = (s: XYSeries, o: Pick<XYChart['options'], 'view' | 'stacked'>): Partial<SeriesStyle> => ((o.view === 'scatter' || o.stacked) && s.draw && s.dash === undefined ? { ...s, dash: '' } : s)
 
 function readErrors(s: Record<string, unknown>, count: number, { view, stacked }: XYChart['options']) {
   const result: Pick<XYSeries, 'xErrors' | 'yErrors'> = {}
@@ -351,9 +421,9 @@ export function ranges({ series, options: o }: XYChart) {
     const seen = new Set<number>()
     for (const [i, point] of s.points.entries()) {
       const [x, y] = point
-      const stack = totals[y < 0 ? 0 : 1]
-      const start = o.stacked ? stack.get(x) ?? 0 : 0
-      if (o.stacked) {
+      const stack = totals[y < 0 ? 0 : 1], piled = o.stacked && (o.view === 'bar' || isStacked(s, o))
+      const start = piled ? stack.get(x) ?? 0 : 0
+      if (piled) {
         starts.set(point, start)
         stack.set(x, start + y)
       }
@@ -362,11 +432,14 @@ export function ranges({ series, options: o }: XYChart) {
         seen.add(x)
       }
       xs.add(x)
+      if (s.axis) continue
+      if (piled) low = Math.min(low, 0)
       const [from, to] = errorEnds(start + y, s.yErrors?.[i])
       low = Math.min(low, from)
       high = Math.max(high, to)
     }
   }
+  check(low <= high, 'show a series on the left axis as well')
   if (o.categories) o.categories.forEach((_, i) => xs.add(i))
   const sorted = [...xs].sort((a, b) => a - b)
   let gap = Infinity

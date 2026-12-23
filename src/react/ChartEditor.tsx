@@ -37,7 +37,7 @@ import { dashOf, drawOf } from '../report-xy.js'
 import { printPages, type WritePdf, type FigurePage } from '../print.js'
 import { rasterizeSvg } from '../report-browser.js'
 import { pageSettings, panelGrid, type PlainFigure } from '../report.js'
-import { Choice, Colour, Dash, Num, Text } from './fields.js'
+import { Check, Choice, Colour, Dash, Num, Position, Text } from './fields.js'
 import { GridFields, panelName } from './GridFields.js'
 import { ColourFields, ScaleFields, SeriesLayerFields, ShadeFields } from './LayerFields.js'
 
@@ -161,7 +161,7 @@ export function ChartStyleFields({ chart, onChange }: Editable) {
         const { fit, density, colorValues, ...rest } = s
         if (options.view === 'line') return s.draw === 'points' ? s : s.draw === 'both' && colorValues ? { ...rest, colorValues } : rest
         // Bars keep nothing that belongs to points and lines.
-        const { draw: _d, order: _o, lineWidthPt: _w, markerSizePt: _m, labels: _l, band: _b, ...bar } = rest
+        const { draw: _d, order: _o, lineWidthPt: _w, markerSizePt: _m, labels: _l, band: _b, axis: _a, opacity: _p, ...bar } = rest
         return bar
       })
     onChange({ ...chart, series, options, ...(publication ? { publication } : {}) })
@@ -188,6 +188,7 @@ export function ChartStyleFields({ chart, onChange }: Editable) {
       </span>
     </label>
   )
+  const time = o.xScale === 'time', start = chart.series[0]?.points[0]?.[0] ?? 0
   return (
     <Surface>
       <div className="gk-row">
@@ -200,7 +201,7 @@ export function ChartStyleFields({ chart, onChange }: Editable) {
               const view = e.target.value as Options['view']
               change({
                 view, horizontal: undefined, stacked: undefined, dataLabels: undefined, maxGap: undefined,
-                ...(view === 'bar' ? { xScale: undefined, yScale: undefined, nonPositive: undefined } : {}),
+                ...(view === 'bar' ? { xScale: o.xScale === 'time' ? 'time' : undefined, yScale: undefined, nonPositive: undefined, y2Label: undefined, y2Min: undefined, y2Max: undefined, y2Scale: undefined } : {}),
               })
             }}
           >
@@ -269,8 +270,8 @@ export function ChartStyleFields({ chart, onChange }: Editable) {
         <ScaleFields chart={chart} change={onChange} />
         {!o.categories && (
           <div className="gk-row">
-            {numeric('xMin', 'X minimum')}
-            {numeric('xMax', 'X maximum')}
+            <Position name="X minimum" time={time} value={o.xMin} set={(xMin) => change({ xMin })} />
+            <Position name="X maximum" time={time} value={o.xMax} set={(xMax) => change({ xMax })} />
             {!o.xTicks && !o.xScale && numeric('xStep', 'X interval', 0)}
           </div>
         )}
@@ -279,7 +280,16 @@ export function ChartStyleFields({ chart, onChange }: Editable) {
           {numeric('yMax', 'Y maximum')}
           {!o.yTicks && !o.yScale && numeric('yStep', 'Y interval', 0)}
         </div>
-        {o.view === 'line' && <div className="gk-row">{numeric('maxGap', 'Break line for X gaps above', 0)}</div>}
+        {o.view === 'line' && (
+          <div className="gk-row">
+            {!o.stacked && (time
+              ? <Num name="Break line for gaps above (days)" value={o.maxGap && o.maxGap / 864e5} min={0} set={(v) => change({ maxGap: v ? v * 864e5 : undefined })} />
+              : numeric('maxGap', 'Break line for X gaps above', 0))}
+            {!o.yScale && (
+              <Check name="Stack the series as areas" value={o.stacked} set={(stacked) => change({ stacked, ...(stacked ? { maxGap: undefined } : {}) })} />
+            )}
+          </div>
+        )}
         {(['xTicks', 'yTicks'] as const).map((key, i) => {
           const entries = o[key] ?? []
           if (i ? o.yStep : o.categories || o.xStep) return null
@@ -289,19 +299,7 @@ export function ChartStyleFields({ chart, onChange }: Editable) {
               <summary>{axis} tick labels</summary>
               {entries.map((t, j) => (
                 <div className="gk-row" key={j}>
-                  <label>
-                    Position
-                    <input
-                      type="number"
-                      value={t.value}
-                      step="any"
-                      onChange={(e) =>
-                        change({
-                          [key]: entries.map((p, k) => (j === k ? { ...p, value: Number(e.target.value) } : p)),
-                        })
-                      }
-                    />
-                  </label>
+                  <Position name="Position" time={time && !i} value={t.value} set={(v) => change({ [key]: entries.map((p, k) => (j === k ? { ...p, value: v ?? 0 } : p)) })} />
                   <label>
                     Tick label
                     <input
@@ -321,7 +319,7 @@ export function ChartStyleFields({ chart, onChange }: Editable) {
               ))}
               <Button
                 disabled={entries.length >= 101}
-                action={() => change({ [key]: [...entries, { value: (entries.at(-1)?.value ?? -1) + 1, label: '' }] })}
+                action={() => change({ [key]: [...entries, { value: time && !i ? (entries.at(-1)?.value ?? start - 864e5) + 864e5 : (entries.at(-1)?.value ?? -1) + 1, label: '' }] })}
               >
                 Add {axis} tick
               </Button>
@@ -337,7 +335,7 @@ export function ChartStyleFields({ chart, onChange }: Editable) {
                 onChange={(e) =>
                   change({
                     annotations: o.annotations?.map((v, j) =>
-                      j === i ? { ...v, axis: e.target.value as 'x' | 'y' } : v,
+                      j === i ? { ...v, axis: e.target.value as 'x' | 'y', ...(time ? { value: e.target.value === 'x' ? start : 0 } : {}) } : v,
                     ),
                   })
                 }
@@ -346,19 +344,7 @@ export function ChartStyleFields({ chart, onChange }: Editable) {
                 <option value="x">X</option>
               </select>
             </label>
-            <label>
-              Position
-              <input
-                type="number"
-                step="any"
-                value={a.value}
-                onChange={(e) =>
-                  change({
-                    annotations: o.annotations?.map((v, j) => (j === i ? { ...v, value: Number(e.target.value) } : v)),
-                  })
-                }
-              />
-            </label>
+            <Position name="Position" time={time && a.axis === 'x'} value={a.value} set={(value = 0) => change({ annotations: o.annotations?.map((v, j) => (j === i ? { ...v, value } : v)) })} />
             <label>
               Annotation
               <input
@@ -384,7 +370,7 @@ export function ChartStyleFields({ chart, onChange }: Editable) {
         >
           Add reference line
         </Button>
-        <ShadeFields options={o} change={change} />
+        <ShadeFields options={o} start={start} change={change} />
       </details>
       <details>
         <summary>Size and typography</summary>
@@ -554,8 +540,8 @@ export function PublicationFields<F extends Figure>({ chart, onChange, page: pan
         <div className="gk-row">
           {pairs && (
             <Button
-              disabled={isCrossPlot(p)}
-              action={() => set(crossPlot(p), chart.kind === 'xy' && target === 'line' ? ({ options: { ...chart.options, view: 'scatter', maxGap: undefined } } as Partial<F>) : {})}
+              disabled={isCrossPlot(p) || (chart.kind === 'xy' && (chart.options.xScale === 'time' || chart.series.some((v) => v.axis)))}
+              action={() => set(crossPlot(p), chart.kind === 'xy' && target === 'line' ? ({ options: { ...chart.options, view: 'scatter', maxGap: undefined, stacked: undefined } } as Partial<F>) : {})}
             >
               1:1 cross plot
             </Button>
@@ -705,7 +691,7 @@ function FitFields({ fit, edit, color, log }: { fit?: FitLayer; edit: (fit?: Fit
 
 export function ChartSeriesFields({ chart, onChange, palette }: Editable & { palette?: readonly string[] }) {
   const set = (series: XYSeries[]) => onChange({ ...chart, series })
-  const style = (s: XYSeries, i: number) => seriesStyle({ ...dashOf(s, chart.options.view), color: s.color ?? palette?.[i % palette.length] }, i)
+  const style = (s: XYSeries, i: number) => seriesStyle({ ...dashOf(s, chart.options), color: s.color ?? palette?.[i % palette.length] }, i)
   return (
     <Surface>
       {!chart.series.length && <p>Paste a series in Data to get started.</p>}
@@ -745,7 +731,7 @@ export function ChartSeriesFields({ chart, onChange, palette }: Editable & { pal
             {chart.options.view !== 'bar' && (
               <MarkerFields value={s} edit={patch} none={chart.options.view === 'line' && !s.draw} />
             )}
-            {(s.draw ?? (chart.options.view === 'scatter' && 'points')) === 'points' && <FitFields fit={s.fit} edit={(fit) => patch({ fit })} color={style(s, i).color} log={!!(chart.options.xScale || chart.options.yScale)} />}
+            {(s.draw ?? (chart.options.view === 'scatter' && 'points')) === 'points' && chart.options.xScale !== 'time' && <FitFields fit={s.fit} edit={(fit) => patch({ fit })} color={style(s, i).color} log={chart.options.xScale === 'log' || !!(s.axis ? chart.options.y2Scale : chart.options.yScale)} />}
             <Button action={() => patch({ color: undefined, colors: undefined, dash: undefined, marker: undefined, open: undefined })}>Default</Button>
             <Button action={() => patch({ hidden: s.hidden ? undefined : true })}>{s.hidden ? 'Show' : 'Hide'}</Button>
             <Button disabled={i === 0} action={() => move(i - 1)}>
@@ -756,7 +742,7 @@ export function ChartSeriesFields({ chart, onChange, palette }: Editable & { pal
             </Button>
             <Button action={() => set(chart.series.filter((_, j) => j !== i))}>Remove</Button>
           </div>
-          {chart.options.view !== 'bar' && <SeriesLayerFields series={s} view={chart.options.view} edit={patch} />}
+          {chart.options.view !== 'bar' && <SeriesLayerFields series={s} view={chart.options.view} stacked={chart.options.stacked} edit={patch} />}
           </Fragment>
         )
       })}
@@ -830,6 +816,7 @@ function Measurements({ chart, onChange, onFigure }: Editable & { onFigure: (cha
           ? 'Include headings, category names and numeric columns separated by tabs. Leave missing values blank.'
           : chart.options.categories
             ? 'Zero-based category index and value, without headings.'
+            : chart.options.xScale === 'time' ? 'Dates such as 2024-03-05 or 2024-03-05 14:30 in UTC, and Y, without headings. A third column is the Y error.'
             : 'Columns X and Y, without headings. A third column is the Y error. Four columns are X, Y, X error and Y error.'}
         <textarea rows={5} value={data} onChange={(e) => setData(e.target.value)} />
       </label>

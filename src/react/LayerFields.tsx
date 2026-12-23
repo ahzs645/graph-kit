@@ -2,11 +2,11 @@
 import { useState } from 'react'
 import { pasteColorValues } from '../report-data.js'
 import { labelSides, palettes, type ChartShade, type ColorScale, type Palette, type PointLabel, type SeriesDraw, type XYChart, type XYSeries } from '../report.js'
-import { Check, Choice, Colour, Num, Text } from './fields.js'
+import { Check, Choice, Colour, Num, Position, Text } from './fields.js'
 
 const drop = <T extends object>(value: T): T => Object.fromEntries(Object.entries(value).filter(([, v]) => v !== undefined)) as T
 
-export function SeriesLayerFields({ series: s, view, edit }: { series: XYSeries; view: string; edit: (patch: Partial<XYSeries>) => void }) {
+export function SeriesLayerFields({ series: s, view, stacked, edit }: { series: XYSeries; view: string; stacked?: boolean; edit: (patch: Partial<XYSeries>) => void }) {
   const labels = s.labels ?? []
   const setLabel = (i: number, patch: Partial<PointLabel>) => edit({ labels: labels.map((l, j) => (i === j ? drop({ ...l, ...patch }) : l)) })
   return (
@@ -17,10 +17,12 @@ export function SeriesLayerFields({ series: s, view, edit }: { series: XYSeries;
           const now = draw ?? (view === 'scatter' ? 'points' : 'line')
           edit({ draw, ...(now === 'points' ? {} : { fit: undefined, density: undefined }), ...(now === 'line' ? { colorValues: undefined } : {}) })
         }}
-          choices={[['', view === 'scatter' ? 'Points, as the view' : 'Line, as the view'], ['points', 'Points'], ['line', 'Line'], ['both', 'Line and points']]} />
+          choices={[['', stacked ? 'Stacked area' : view === 'scatter' ? 'Points, as the view' : 'Line, as the view'], ['points', 'Points'], ['line', 'Line'], ['both', 'Line and points']]} />
         <Num name="Draw order" value={s.order} set={(order) => edit({ order })} placeholder="0" min={-100} max={100} step={1} title="Higher numbers are drawn on top" />
         <Num name="Line width (pt)" value={s.lineWidthPt} set={(lineWidthPt) => edit({ lineWidthPt })} min={0.25} max={6} step={0.25} />
         <Num name="Marker size (pt)" value={s.markerSizePt} set={(markerSizePt) => edit({ markerSizePt })} min={0.5} max={20} step={0.5} />
+        <Num name="Opacity" value={s.opacity} set={(opacity) => edit({ opacity })} placeholder="1" min={0.05} max={1} step={0.05} title="Of the markers and of a stacked area" />
+        <Choice<'right'> name="Y axis" value={s.axis} set={(axis) => edit({ axis })} choices={[['', 'Left'], ['right', 'Right']]} />
         {s.yErrors && <Check name="Y errors as a band" value={s.band} set={(band) => edit({ band })} />}
       </div>
       {labels.map((l, i) => (
@@ -111,40 +113,61 @@ export function ColourFields({ chart, change }: { chart: XYChart; change: (chart
   )
 }
 
-/** Linear and log scales. A chart that gains a log axis drops the settings such an axis cannot have. */
+type Scale = 'log' | 'time'
+/** Linear, log and date scales, and the right-hand axis. A change of scale drops the settings the new one cannot have. */
 export function ScaleFields({ chart, change }: { chart: XYChart; change: (chart: XYChart) => void }) {
   const o = chart.options
-  if (o.view === 'bar') return null
-  const set = (axis: 'x' | 'y', log: boolean) => {
-    const options = { ...o, [`${axis}Scale`]: log ? 'log' : undefined, [`${axis}Step`]: undefined }
-    for (const end of [`${axis}Min`, `${axis}Max`] as const) if (log && (options[end as 'xMin'] ?? 1) <= 0) options[end as 'xMin'] = undefined
-    if (!options.xScale && !options.yScale) options.nonPositive = undefined
+  if (o.categories) return null
+  const bars = o.view === 'bar'
+  const set = (axis: 'x' | 'y' | 'y2', scale?: Scale) => {
+    const options = { ...o, [`${axis}Scale`]: scale, ...(axis === 'y2' ? {} : { [`${axis}Step`]: undefined }) }
+    for (const end of [`${axis}Min`, `${axis}Max`] as const) if (scale === 'time' || (scale && (options[end as 'xMin'] ?? 1) <= 0)) options[end as 'xMin'] = undefined
+    if (options.xScale !== 'log' && !options.yScale && !options.y2Scale) options.nonPositive = undefined
+    let { series } = chart
     // The numbers of a fit stay the same until its space is chosen.
-    const series = log ? chart.series.map((s) => (s.fit && !s.fit.space ? { ...s, fit: { ...s.fit, space: 'linear' as const } } : s)) : chart.series
-    change({ ...chart, series, options: drop(options) })
+    if (scale === 'log') series = series.map((s) => (s.fit && !s.fit.space ? { ...s, fit: { ...s.fit, space: 'linear' as const } } : s))
+    if (scale === 'time') {
+      const years = series.every((s) => s.points.every(([x]) => Number.isInteger(x) && x >= 1500 && x <= 2500))
+      series = series.map(({ fit: _f, xErrors: _x, ...s }) => ({ ...s, points: years ? s.points.map(([x, y]) => [Date.UTC(x, 0), y]) : s.points }))
+      options.xTicks = undefined
+      options.annotations = options.annotations?.filter((a) => a.axis === 'y')
+      options.shades = options.shades?.filter((a) => a.axis === 'y')
+    }
+    const { publication: old, ...rest } = chart
+    const publication = scale === 'time' && old ? drop({ ...old, referenceLines: undefined, aspect: old.aspect?.mode === 'panel' ? old.aspect : undefined }) : old
+    change({ ...rest, series, options: drop(options), ...(publication ? { publication } : {}) })
   }
+  const right = chart.series.some((s) => s.axis), log = o.xScale === 'log' || !!o.yScale || !!o.y2Scale
+  const patch = (p: Partial<XYChart['options']>) => change({ ...chart, options: drop({ ...o, ...p }) })
   return (
-    <div className="gk-row">
-      {(['x', 'y'] as const).map((axis) => (
-        <Choice key={axis} name={`${axis.toUpperCase()} scale`} value={o[`${axis}Scale`] === 'log' ? 'log' : ''} set={(v) => set(axis, v === 'log')} choices={[['', 'Linear'], ['log', 'Log']]} />
-      ))}
-      {(o.xScale || o.yScale) && (
-        <Check name="Leave out values at or below zero, and print how many" value={!!o.nonPositive} set={(v) => change({ ...chart, options: drop({ ...o, nonPositive: v ? 'omit' as const : undefined }) })} />
+    <>
+      <div className="gk-row">
+        <Choice<Scale> name="X scale" value={o.xScale} set={(v) => set('x', v)} choices={[['', 'Linear'], ...(bars ? [] : [['log', 'Log']] as const), ['time', 'Dates (UTC)']]} />
+        {!bars && !(o.stacked && o.view === 'line') && <Choice<'log'> name="Y scale" value={o.yScale} set={(v) => set('y', v)} choices={[['', 'Linear'], ['log', 'Log']]} />}
+        {log && <Check name="Leave out values at or below zero, and print how many" value={!!o.nonPositive} set={(v) => patch({ nonPositive: v ? 'omit' : undefined })} />}
+      </div>
+      {right && (
+        <div className="gk-row">
+          <Text name="Right axis title" value={o.y2Label} set={(y2Label) => patch({ y2Label })} />
+          <Num name="Right minimum" value={o.y2Min} set={(y2Min) => patch({ y2Min })} />
+          <Num name="Right maximum" value={o.y2Max} set={(y2Max) => patch({ y2Max })} />
+          <Choice<'log'> name="Right scale" value={o.y2Scale} set={(v) => set('y2', v)} choices={[['', 'Linear'], ['log', 'Log']]} />
+        </div>
       )}
-    </div>
+    </>
   )
 }
 
-export function ShadeFields({ options: o, change }: { options: XYChart['options']; change: (patch: Partial<XYChart['options']>) => void }) {
+export function ShadeFields({ options: o, start, change }: { options: XYChart['options']; /** The first X, where a range on a date axis begins. */ start: number; change: (patch: Partial<XYChart['options']>) => void }) {
   const shades = o.shades ?? []
   const set = (i: number, patch: Partial<ChartShade>) => change({ shades: shades.map((v, j) => (i === j ? drop({ ...v, ...patch }) : v)) })
   return (
     <>
       {shades.map((v, i) => (
         <div className="gk-row" key={i}>
-          <Choice<'x' | 'y'> name="Shaded axis" value={v.axis} set={(axis) => set(i, { axis })} choices={[['x', 'X'], ['y', 'Y']]} />
-          <Num name="From" value={v.from} set={(from) => set(i, { from })} placeholder="Edge" />
-          <Num name="To" value={v.to} set={(to) => set(i, { to })} placeholder="Edge" />
+          <Choice<'x' | 'y'> name="Shaded axis" value={v.axis} set={(axis) => set(i, { axis, ...(o.xScale === 'time' ? { from: start, to: undefined } : {}) })} choices={[['x', 'X'], ['y', 'Y']]} />
+          <Position name="From" time={v.axis === 'x' && o.xScale === 'time'} value={v.from} set={(from) => set(i, { from })} placeholder="Edge" />
+          <Position name="To" time={v.axis === 'x' && o.xScale === 'time'} value={v.to} set={(to) => set(i, { to })} placeholder="Edge" />
           <Text name="Name in the legend" value={v.label} set={(label) => set(i, { label })} />
           <Colour name="Shade colour" value={v.color} usual="#9aa0a6" set={(color) => set(i, { color })} />
           <Num name="Opacity" value={v.opacity} set={(opacity) => set(i, { opacity })} placeholder="0.25" min={0.05} max={1} step={0.05} />
@@ -154,7 +177,11 @@ export function ShadeFields({ options: o, change }: { options: XYChart['options'
         </div>
       ))}
       <div className="gk-row" style={{ marginTop: '.5rem' }}>
-        <button type="button" disabled={shades.length >= 16} onClick={() => change({ shades: [...shades, { axis: o.categories ? 'y' : 'x', from: (o.categories ? o.yScale : o.xScale) ? 1 : 0, to: (o.categories ? o.yScale : o.xScale) ? 2 : 1 }] })}>
+        <button type="button" disabled={shades.length >= 16} onClick={() => {
+          const axis = o.categories || o.xScale === 'time' ? 'y' : 'x'
+          const log = axis === 'y' ? o.yScale : o.xScale
+          change({ shades: [...shades, { axis, from: log ? 1 : 0, to: log ? 2 : 1 }] })
+        }}>
           Shade a range
         </button>
       </div>

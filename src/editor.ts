@@ -11,6 +11,7 @@ import {
 } from './report.js'
 import { check, record } from './report-core.js'
 import { errorColumns } from './report-data.js'
+import { timeText } from './report-time.js'
 
 /** Named assets and raw files take the same allowlisted validation path. */
 export function openFigure(text: string) {
@@ -83,7 +84,7 @@ export function chartTable(chart: ReportChart) {
         s.points.forEach(([x, y]: Point, i) =>
           rows.push([
             s.name,
-            chart.options.categories?.[x] ?? chart.options.xTicks?.find((t) => t.value === x)?.label ?? x,
+            chart.options.categories?.[x] ?? chart.options.xTicks?.find((t) => t.value === x)?.label ?? (chart.options.xScale === 'time' ? timeText(x) : x),
             y,
             ...errorColumns(chart).cells(s, i),
           ]),

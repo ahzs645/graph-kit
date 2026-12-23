@@ -15,6 +15,7 @@ export { markerShapes, moveSeries, seriesStyle, reportColors, reportDashes, repo
 export type { FrameOptions, ReportFont, MarkerShape, MarkerStyle, PlotBox, Point, SeriesStyle } from './report-core.js'
 export { readXYChart, type XYChart, type ErrorBar, type XYSeries, type AxisLabel, type ChartAnnotation, type ChartShade, type Density, type PointLabel, type SeriesDraw } from './report-xy.js'
 export { paletteColor, palettes, type ColorScale, type Palette } from './report-color.js'
+export { parseTime, timeText } from './report-time.js'
 export { labelSides, seriesDraws } from './report-xy.js'
 export { distributionPoints, readDistribution, type DistributionChart, type DistributionSeries } from './report-distribution.js'
 export { pasteColorValues, pasteXYSeries, parseBinValues, chartCsv } from './report-data.js'
