@@ -16,6 +16,6 @@ for (const [name, chart] of Object.entries(charts))
     if (name === 'panels') {
       assert.match(pages[0].svg, /<polygon/)
       assert.doesNotMatch(pages[1].svg, /<polyline|<polygon/)
-      assert.equal(pages[1].svg.match(/<circle/g).length, 3)
+      assert.equal(pages[1].svg.match(/<circle/g).length, 4) // three observations and the key's own dot
     }
   })

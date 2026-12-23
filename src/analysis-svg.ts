@@ -115,13 +115,16 @@ function paint(a: ReturnType<typeof readAnalysis>, font?: ReportFont, print?: { 
   function dot(x: number, y: number, c: string, r = 3.5) {
     parts.push(`<circle cx="${px(x)}" cy="${px(y)}" r="${r}" fill="${c}"/>`)
   }
-  function key(items: { label: string; color: string; dashed?: boolean }[], start: number) {
+  function key(items: { label: string; color: string; dashed?: boolean; mark?: 'dot' | 'fill' }[], start: number) {
     const cols = Math.min(items.length, 3),
       cell = (width - 76) / cols
     items.forEach((s, i) => {
       const x = 38 + cell * (i % cols),
         y = start + 24 * Math.floor(i / cols)
-      line(x, y - 5, x + 24, y - 5, s.color, 3, s.dashed)
+      // The key shows a series as the plot does: a dot for marks alone, a filled patch for a band alone.
+      if (s.mark === 'dot') dot(x + 12, y - 5, s.color)
+      else if (s.mark === 'fill') rect(x, y - 11, 24, 12, s.color, 0.3)
+      else line(x, y - 5, x + 24, y - 5, s.color, 3, s.dashed)
       text(x + 32, y, s.label, cell - 46, 14)
     })
     return start + Math.ceil(items.length / cols) * 24
@@ -141,7 +144,7 @@ function paint(a: ReturnType<typeof readAnalysis>, font?: ReportFont, print?: { 
     })
   }
   text(36, 35, a.options.title + (print?.part ?? ''), width - 72, 23)
-  let top = 61
+  let top = a.options.title || print?.part ? 61 : 26
   if (a.options.description) {
     text(36, top, a.options.description, width - 72, 15, 'start', muted)
     top += 24
@@ -169,13 +172,14 @@ function paint(a: ReturnType<typeof readAnalysis>, font?: ReportFont, print?: { 
       // As on a live axis, an automatic range ends on round values.
       const yd: Extent = panel.domain ? range : niceRange(range[0], range[1], 4)
       const guides = refs.filter((r) => r.value >= yd[0] && r.value <= yd[1])
-      const entries =
+      const entries: { label: string; color: string; dashed?: boolean; mark?: 'dot' | 'fill' }[] =
         a.legend === false
           ? []
           : visible.map((s) => ({
               label: [s.name, s.band].filter(Boolean).join(' · '),
               color: s.color!,
               dashed: s.dashed,
+              mark: s.bandOnly ? 'fill' : s.marksOnly ? 'dot' : undefined,
             }))
       for (const r of guides) entries.push({ label: r.label || fmt(r.value), color: r.color!, dashed: r.dashed })
       top = entries.length ? key(entries, top + 34) + 2 : top + 30
