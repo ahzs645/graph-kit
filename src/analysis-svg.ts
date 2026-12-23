@@ -1,5 +1,6 @@
 import { readAnalysis, type Boxes, type Extent, type Observation, type Panels } from './analysis.js'
-import { check, escape, grouped, niceRange, niceTicks, outlinedLabel, px, type ReportFont } from './report-core.js'
+import { labelBody, shownLength, check, escape, grouped, niceRange, niceTicks, outlinedLabel, px, type ReportFont } from './report-core.js'
+import { plainText } from './rich-text.js'
 import type { PlotArea } from './profile.js'
 import { isPublication } from './publication.js'
 import { publicationArtwork } from './publication-svg.js'
@@ -101,9 +102,9 @@ function paint(a: ReturnType<typeof readAnalysis>, font?: ReportFont, print?: { 
       parts.push(outlinedLabel(font, s, size, x, y, color, space, false, anchor))
       return
     }
-    const fit = s.length * size * 0.57 > space ? ' textLength="' + px(space) + '" lengthAdjust="spacingAndGlyphs"' : ''
+    const fit = shownLength(s) * size * 0.57 > space ? ' textLength="' + px(space) + '" lengthAdjust="spacingAndGlyphs"' : ''
     parts.push(
-      `<text x="${px(x)}" y="${px(y)}" fill="${color}" font-size="${size}" text-anchor="${anchor}"${fit}>${escape(s)}</text>`,
+      `<text x="${px(x)}" y="${px(y)}" fill="${color}" font-size="${size}" text-anchor="${anchor}"${fit}>${labelBody(s, size)}</text>`,
     )
   }
   function rect(x: number, y: number, w: number, h: number, c: string, opacity = 1) {
@@ -403,6 +404,6 @@ text(at, top - 6, m.label, (late ? at - left : right - at) - 14, 14, late ? 'end
   }
   const height = Math.ceil(top + 18)
   check(height <= 7100, 'reduce the number of series or panels')
-  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}" role="img"><title>${escape(a.options.title)}</title><desc>${escape(a.options.description ?? a.kind)}</desc><rect width="100%" height="100%" fill="#ffffff"/><g font-family="Arial,sans-serif">${parts.join('')}</g></svg>`
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}" role="img"><title>${escape(plainText(a.options.title))}</title><desc>${escape(a.options.description ?? a.kind)}</desc><rect width="100%" height="100%" fill="#ffffff"/><g font-family="Arial,sans-serif">${parts.join('')}</g></svg>`
   return { svg, width, height, plots }
 }

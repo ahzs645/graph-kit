@@ -1,5 +1,6 @@
 /** Text for printed figures: measured without a browser, wrapped by word. */
-import { check, color, escape, outlinedLabel, type ReportFont } from './report-core.js'
+import { check, color, escape, measureRuns, outlinedLabel, type ReportFont } from './report-core.js'
+import { runsOf, scriptSize, spans, type Run } from './rich-text.js'
 
 export type Anchor = 'start' | 'middle' | 'end'
 
@@ -19,24 +20,30 @@ export interface Type {
   font?: ReportFont
 }
 
-function width(value: string, size: number, type: Type, bold = false): number {
-  if (!value) return 0
-  if (type.font) return value.trim() ? type.font.measure(value, size) : value.length * size * 0.28
-  if (/courier|mono/i.test(type.family)) return [...value].length * size * 0.6
+/** A negative number in a label gets a true minus sign, as the ticks do. Ranges such as 1-2 keep their hyphen. */
+const runs = (value: string): Run[] => runsOf(value.replace(/(^|[\s(=≈<>])-(?=[\d.])/g, '$1−'), true)
+
+function runWidth({ text, shift }: Run, type: Type, full: number): number {
+  const size = shift ? full * scriptSize : full
+  if (/courier|mono/i.test(type.family)) return [...text].length * size * 0.6
   let sum = 0
-  for (const c of value) {
+  for (const c of text) {
     const code = c.codePointAt(0)!
     sum += widths[code - 32] ?? others[c] ?? (code > 0x2e80 ? 1000 : 600)
   }
-  return (sum / 1000) * size * (bold ? 1.07 : 1)
+  return (sum / 1000) * size
 }
 
-export const textWidth = (value: string, type: Type, size = type.size, bold = false) => width(value, size, type, bold)
+export function textWidth(value: string, type: Type, size = type.size, bold = false): number {
+  const parts = runs(value)
+  if (type.font) return measureRuns(type.font, parts, size)
+  return parts.reduce((sum, r) => sum + runWidth(r, type, size), 0) * (bold ? 1.07 : 1)
+}
 
 /** Break between words, but never at a no-break space. A word wider than the room stays whole. */
 export function wrapText(value: string, room: number, type: Type, size = type.size, most = Infinity): string[] {
   const lines = ['']
-  for (const word of value.replace(/ (?=%)/g, '\u00a0').split(/[ \t\n\u2009]+/).filter(Boolean)) {
+  for (const word of value.replace(/ (?=%)/g, '\u00a0').split(/[ \t\n\u2009]+(?![^{}]*\})/).filter(Boolean)) {
     const last = lines[lines.length - 1]
     if (last && lines.length < most && textWidth(last + ' ' + word, type, size) > room) lines.push(word)
     else lines[lines.length - 1] = last ? last + ' ' + word : word
@@ -57,9 +64,14 @@ export function drawText(
   if (!value.trim()) return ''
   check(room > 0, 'no room for a label')
   color(fill)
+  const parts = runs(value)
   const natural = textWidth(value, type, size, bold)
   const squeeze = Math.min(1, room / natural)
   const at = `translate(${place(x)} ${place(y)})` + (angle ? ` rotate(${place(angle)})` : '') + (squeeze < 1 ? ` scale(${squeeze.toFixed(3)} 1)` : '')
-  if (type.font) return `<g transform="${at}">` + outlinedLabel(type.font, value, size, 0, 0, fill, Infinity, false, anchor) + '</g>'
-  return `<text transform="${at}" font-size="${place(size)}" text-anchor="${anchor}" fill="${fill}"${bold ? ' font-weight="bold"' : ''}>${escape(value)}</text>`
+  if (type.font) {
+    const [only] = parts
+    const whole = parts.length === 1 && !only.shift && !only.italic
+    return `<g transform="${at}">` + outlinedLabel(type.font, whole ? only.text : value, size, 0, 0, fill, Infinity, false, anchor, whole ? undefined : parts) + '</g>'
+  }
+  return `<text transform="${at}" font-size="${place(size)}" text-anchor="${anchor}" fill="${fill}"${bold ? ' font-weight="bold"' : ''}>${spans(parts, size, escape)}</text>`
 }

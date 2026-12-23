@@ -1,5 +1,6 @@
-import { outlinedLabel, type ReportFont, check, escape, frameOptions, label, number, px, readStyle, record, renderSeriesLine, reportLimits, seriesStyle } from './report-core.js'
+import { labelBody, shownLength, outlinedLabel, type ReportFont, check, escape, frameOptions, label, number, px, readStyle, record, renderSeriesLine, reportLimits, seriesStyle } from './report-core.js'
 import type { FrameOptions, Point, SeriesStyle } from './report-core.js'
+import { plainText } from './rich-text.js'
 import { readPublication, type Publication } from './publication.js'
 
 export interface DistributionSeries extends SeriesStyle {
@@ -138,7 +139,7 @@ export function renderDistributionSvg(input: unknown, face?: ReportFont): string
   const w = o.width
   const ink = '#1a1a19', axis = o.axisColor ?? '#000000', grid = '#e4e3df'
   const tick = o.tickLabelSize ?? 14, font = o.axisTitleSize ?? 16
-  const longest = Math.max(...curves.map(c => c.name.length))
+  const longest = Math.max(...curves.map(c => shownLength(c.name)))
   const below = o.legend === 'bottom', side = o.legend === 'right'
   const capacity = Math.min(5, Math.max(1, Math.floor((w - 74) / (46 + longest * 6.8))))
   const rows = below ? Math.ceil(curves.length / capacity) : 1
@@ -157,7 +158,7 @@ export function renderDistributionSvg(input: unknown, face?: ReportFont): string
   const y = (v: number) => bottom - v / ceiling * (bottom - top)
   const parts = [
     `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${height}" viewBox="0 0 ${w} ${height}" role="img">`,
-    `<title>${escape(o.title || o.description || 'Distribution')}</title>`,
+    `<title>${escape(plainText(o.title || o.description || 'Distribution'))}</title>`,
     o.description ? `<desc>${escape(o.description)}</desc>` : '',
     `<rect width="${w}" height="${height}" fill="#ffffff"/><g font-family="Times New Roman, Times, serif" font-size="13">`,
   ]
@@ -169,7 +170,7 @@ export function renderDistributionSvg(input: unknown, face?: ReportFont): string
       parts.push(outlinedLabel(face, value, size, a, b, fill, Infinity, false, anchor))
       return
     }
-    parts.push(`<text x="${px(a)}" y="${px(b)}" text-anchor="${anchor}" font-size="${size}" fill="${fill}">${escape(value)}</text>`)
+    parts.push(`<text x="${px(a)}" y="${px(b)}" text-anchor="${anchor}" font-size="${size}" fill="${fill}">${labelBody(value, size)}</text>`)
   }
   if (o.title) text(w / 2, 18, o.title, 15, 'middle', ink)
   if (o.grid) {
@@ -190,7 +191,7 @@ export function renderDistributionSvg(input: unknown, face?: ReportFont): string
   }
   if (o.xLabel) text((left + right) / 2, bottom + titleBaseline, o.xLabel, font)
   if (o.yLabel && face) parts.push(outlinedLabel(face, o.yLabel, font, left - offset, (top + bottom) / 2, axis, bottom - top, true))
-  else if (o.yLabel) parts.push(`<text transform="translate(${px(left - offset)} ${px((top + bottom) / 2)}) rotate(-90)" text-anchor="middle" font-size="${font}" fill="${axis}">${escape(o.yLabel)}</text>`)
+  else if (o.yLabel) parts.push(`<text transform="translate(${px(left - offset)} ${px((top + bottom) / 2)}) rotate(-90)" text-anchor="middle" font-size="${font}" fill="${axis}">${labelBody(o.yLabel, font)}</text>`)
   for (const c of curves) {
     const points = c.points.map(([a, b]): Point => [x(a), y(b)])
     if (points.length === 1) {
@@ -204,7 +205,7 @@ export function renderDistributionSvg(input: unknown, face?: ReportFont): string
     const b = side ? top + 8 + (i % perColumn) * 18 : bottom + 48 + growth + Math.floor(i / columns) * 18
     line(a, b, a + 22, b, color, 2, ' stroke-linecap="round"' + (dash ? ` stroke-dasharray="${dash}"` : ''))
     if (face) parts.push(outlinedLabel(face, name, 13, a + 28, b + 4, ink, (side ? reserve : right - left) / columns - 32, false, 'start'))
-    else parts.push(`<text x="${px(a + 28)}" y="${px(b + 4)}" fill="${ink}">${escape(name)}</text>`)
+    else parts.push(`<text x="${px(a + 28)}" y="${px(b + 4)}" fill="${ink}">${labelBody(name, 13)}</text>`)
   })
   return parts.join('') + '</g></svg>'
 }

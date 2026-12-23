@@ -15,6 +15,7 @@ import {
   type XYChart,
   type XYSeries,
   crossPlot,
+  plainText,
   isCrossPlot,
   publicationFieldsFor,
   publicationFor,
@@ -77,12 +78,12 @@ export function ChartTable({ chart }: { chart: Figure }) {
         <summary>Data table · {rows.length} readings</summary>
         <div style={{ overflow: 'auto', maxHeight: '22rem' }}>
           <table>
-            <caption>{chart.options.title || 'Visible series'} · original values</caption>
+            <caption>{plainText(chart.options.title || 'Visible series')} · original values</caption>
             <thead>
               <tr>
                 {headers.map((h, i) => (
                   <th key={i} scope="col">
-                    {h}
+                    {plainText(h)}
                   </th>
                 ))}
               </tr>
@@ -93,10 +94,10 @@ export function ChartTable({ chart }: { chart: Figure }) {
                   {r.map((c, j) =>
                     j === 0 ? (
                       <th key={j} scope="row">
-                        {c}
+                        {typeof c === 'string' ? plainText(c) : c}
                       </th>
                     ) : (
-                      <td key={j}>{c}</td>
+                      <td key={j}>{typeof c === 'string' ? plainText(c) : c}</td>
                     ),
                   )}
                 </tr>
@@ -226,6 +227,7 @@ export function ChartStyleFields({ chart, onChange }: Editable) {
           </label>
         ))}
       </div>
+      <p>Write _{"{2.5}"} for a subscript, ^{"{-3}"} for a superscript and *{"{x}"} for italics in any label.</p>
       <details>
         <summary>Axes, intervals and reference lines</summary>
         {!o.categories && (
@@ -758,7 +760,7 @@ export function ChartEditor({
         {svg && (
           <img
             alt={
-              ('description' in chart.options && chart.options.description) || chart.options.title || 'Chart preview'
+              plainText(('description' in chart.options && chart.options.description) || chart.options.title || 'Chart preview')
             }
             src={svgDataUrl(svg)}
           />

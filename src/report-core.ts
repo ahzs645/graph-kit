@@ -1,4 +1,5 @@
 /** Portable report charts. No DOM, React, font metrics or global renderer state. */
+import { isRich, lift, plainText, runsOf, scriptSize, spans, type Run } from './rich-text.js'
 export type Point = [number, number]
 export type PlotBox = { left: number; right: number; top: number; bottom: number }
 export interface SeriesStyle {
@@ -170,16 +171,44 @@ export interface ReportFont {
   outline(value: string, size: number, x: number, y: number): string
 }
 
+/** Characters a label shows, without its markup, for estimates of its width. */
+export const shownLength = (value: string) => (isRich(value) ? plainText(value).length : value.length)
+/** A label as the content of an SVG text element. */
+export const labelBody = (value: string, size: number) => (isRich(value) ? spans(runsOf(value), size, escape) : escape(value))
+
+export function measureRuns(font: ReportFont, runs: readonly Run[], size: number): number {
+  return runs.reduce((sum, r) => {
+    const at = r.shift ? size * scriptSize : size
+    return sum + (r.text.trim() ? font.measure(r.text, at) : r.text.length * at * 0.28)
+  }, 0)
+}
+
 /** Fit and outline with the same font. The PNG fallback then needs no system fonts. */
 export function outlinedLabel(font: ReportFont, value: string, size: number, x: number, y: number,
-  fill: string, space = Infinity, rotate = false, anchor = 'middle'): string {
+  fill: string, space = Infinity, rotate = false, anchor = 'middle', runs?: readonly Run[]): string {
   if (!value.trim()) return ''
-  const width = font.measure(value, size)
+  const parts = runs ?? (isRich(value) ? runsOf(value) : undefined)
+  const width = parts ? measureRuns(font, parts, size) : font.measure(value, size)
   check(Number.isFinite(width) && width > 0 && space > 0, 'invalid label dimensions')
   const scale = Math.min(1, space / width)
-  const d = font.outline(value, size, anchor === 'end' ? -width : anchor === 'middle' ? -width / 2 : 0, 0)
-  check(d.trim(), 'font produced empty artwork')
+  const from = anchor === 'end' ? -width : anchor === 'middle' ? -width / 2 : 0
   const transform = 'translate(' + px(x) + ' ' + px(y) + ')' + (rotate ? ' rotate(-90)' : '') +
     (scale < 1 ? ' scale(' + scale + ' 1)' : '')
-  return '<path transform="' + transform + '" fill="' + color(fill) + '" aria-label="' + escape(value) + '" d="' + escape(d) + '"/>'
+  const outline = (text: string, at: number, left: number) => {
+    const d = font.outline(text, at, left, 0)
+    check(d.trim(), 'font produced empty artwork')
+    return escape(d)
+  }
+  if (!parts)
+    return '<path transform="' + transform + '" fill="' + color(fill) + '" aria-label="' + escape(value) + '" d="' + outline(value, size, from) + '"/>'
+  // One path for each run. The provider has one face, so italics are that face slanted.
+  let at = from
+  const paths = parts.map((r) => {
+    const own = r.shift ? size * scriptSize : size
+    const left = at
+    at += measureRuns(font, [r], size)
+    if (!r.text.trim()) return ''
+    return `<path transform="translate(${px(left)} ${px(lift(r) * size)})${r.italic ? ' skewX(-12)' : ''}" d="${outline(r.text, own, 0)}"/>`
+  })
+  return `<g transform="${transform}" fill="${color(fill)}" role="img" aria-label="${escape(plainText(value))}">${paths.join('')}</g>`
 }

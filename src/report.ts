@@ -37,6 +37,7 @@ export type {
   PublicationTarget,
   ReferenceLine,
 } from './publication.js'
+export { plainText } from './rich-text.js'
 export type ReportChart = XYChart | DistributionChart
 
 export function readChart(input: unknown): ReportChart {

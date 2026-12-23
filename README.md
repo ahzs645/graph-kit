@@ -226,6 +226,18 @@ const svg = renderChartSvg({
 
 The width suggestions are starting points. Check your journal's own instructions. PNG files from the editor, and from `rasterizeSvg` without a pixel width, are 600 dots per inch at the printed width.
 
+### Subscripts, superscripts and italics
+
+Titles, axis titles, legend entries, tick labels, categories and line labels take a small markup in every figure kind.
+
+| Write | For |
+| --- | --- |
+| `PM_{2.5} (µg m^{-3})` | PM₂.₅ (µg m⁻³) |
+| `*{R}^{2}`, `*{τ}` | italic R squared, italic tau |
+| `\_{` | the characters `_{` themselves |
+
+The braces are required, so `site_a`, `2^3` and `p*` stay as written. A hyphen before a number in a raised or lowered part becomes a minus sign. Publication figures also set the characters ⁻³ and ₂ this way, so the typeface needs only plain digits, and put a true minus sign on negative numbers. With an outlined font italics are the same face slanted. Tables, CSV files and the SVG title use `plainText(label)`, which has no markup.
+
 ### Branded report figures
 
 For grouped bars, set `options.categories` to the ordered labels and use zero-based category indices for X.

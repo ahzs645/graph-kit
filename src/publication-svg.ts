@@ -7,6 +7,7 @@ import { isPublication, publicationTarget, publicationValue, type Publication, t
 import { check, clippedPath, escape, grouped, niceRange, niceTicks, seriesStyle, type Point, type ReportFont } from './report-core.js'
 import { project, type DistributionChart } from './report-distribution.js'
 import { drawText, textWidth, wrapText, type Type } from './report-text.js'
+import { plainText } from './rich-text.js'
 import { ranges, type XYChart } from './report-xy.js'
 
 type Source = XYChart | DistributionChart | AnalysisFigure
@@ -1006,7 +1007,7 @@ export function publicationArtwork(figure: Source, font?: ReportFont) {
   const o = figure.options
   const name = o.title || (figure.kind === 'xy' ? [figure.options.yLabel, figure.options.xLabel].filter(Boolean).join(' vs ') : '') || o.description || publicationTarget(figure)
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${wide}" height="${tall}" viewBox="0 0 ${place(s.width)} ${place(viewHeight)}" data-width-mm="${mm(s.width)}" data-height-mm="${mm(viewHeight)}" role="img">` +
-    `<title>${escape(name)}</title>${o.description ? `<desc>${escape(o.description)}</desc>` : ''}` +
+    `<title>${escape(plainText(name))}</title>${o.description ? `<desc>${escape(o.description)}</desc>` : ''}` +
     `<rect width="100%" height="100%" fill="${paper}"/><g font-family="${escape(s.family)}">${pen.parts.join('')}</g></svg>`
   return { svg, width: wide, height: tall, widthMm: mm(s.width), heightMm: mm(viewHeight), plots }
 }

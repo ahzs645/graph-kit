@@ -1,5 +1,6 @@
-import { grouped, niceRange, niceTicks, outlinedLabel, type ReportFont, check, color, escape, frameOptions, label, number, px, readStyle, record, renderSeriesLine, reportLimits, seriesStyle } from './report-core.js'
+import { labelBody, shownLength, grouped, niceRange, niceTicks, outlinedLabel, type ReportFont, check, color, escape, frameOptions, label, number, px, readStyle, record, renderSeriesLine, reportLimits, seriesStyle } from './report-core.js'
 import type { FrameOptions, Point, SeriesStyle } from './report-core.js'
+import { plainText } from './rich-text.js'
 import { readPublication, type Publication } from './publication.js'
 
 export type AxisLabel = { value: number; label: string }
@@ -183,7 +184,7 @@ export function renderXYChartSvg(input: unknown, face?: ReportFont): string {
   const { width: w } = o
   const ink = o.axisColor ?? '#000000'
   const tick = o.tickLabelSize ?? 14, font = o.axisTitleSize ?? 16
-  const longest = Math.max(...visible.map(s => s.name.length))
+  const longest = Math.max(...visible.map(s => shownLength(s.name)))
   const side = o.legend === 'right'
   const colWidth = Math.min(side ? w * 0.36 : w - 24, 52 + longest * 7)
   const cols = side ? 1 : Math.min(visible.length, Math.max(1, Math.floor((w - 24) / colWidth)))
@@ -192,7 +193,7 @@ export function renderXYChartSvg(input: unknown, face?: ReportFont): string {
     ? v.toLocaleString('en-CA', { style: 'currency', currency: 'CAD' }) : grouped(v)
   const flip = !!o.horizontal
   const top = (o.title ? 42 : 20) + (o.dataLabels ? tick : 0)
-  const wide = (s: string) => s.length * tick * 0.6
+  const wide = (s: string) => shownLength(s) * tick * 0.6
   const names = flip ? sorted.map(v => o.categories?.[v] ?? String(v)) : [y0, y1].map(v => format(Number(v.toPrecision(5))))
   const left = Math.min(w / 3, Math.max(34 + tick * 3 + font, font + 26 + Math.max(...names.map(wide))))
   const tickRoom = (flip ? o.yTicks : o.xTicks) ? Math.min(80, w * 0.14) : 26
@@ -201,7 +202,7 @@ export function renderXYChartSvg(input: unknown, face?: ReportFont): string {
   const slot = (right - left) / Math.max(1, o.categories?.length ?? 1) - 4
   const wrapped = flip ? [] : (o.categories ?? []).map(name => {
     const lines = ['']
-    for (const word of name.split(' ')) {
+    for (const word of name.split(/ (?![^{}]*\})/)) {
       const last = lines[lines.length - 1]
       if (last && wide(last + ' ' + word) > slot && lines.length < 3) lines.push(word)
       else lines[lines.length - 1] = last ? last + ' ' + word : word
@@ -224,7 +225,7 @@ export function renderXYChartSvg(input: unknown, face?: ReportFont): string {
   const box = { top, right, bottom, left }
   const svg = [
     `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}" role="img">`,
-    `<title>${escape(o.title || [o.yLabel, o.xLabel].filter(Boolean).join(' vs ') || visible[0].name)}</title>`,
+    `<title>${escape(plainText(o.title || [o.yLabel, o.xLabel].filter(Boolean).join(' vs ') || visible[0].name))}</title>`,
     o.description ? `<desc>${escape(o.description)}</desc>` : '',
     `<rect width="100%" height="100%" fill="#ffffff"/><g fill="${ink}" font-family="Arial,sans-serif" text-anchor="middle">`,
   ]
@@ -233,8 +234,8 @@ export function renderXYChartSvg(input: unknown, face?: ReportFont): string {
       svg.push(outlinedLabel(face, value, size, cx, cy, ink, space, rotate, anchor))
       return
     }
-    const fit = value.length * size * 0.6 > space ? ` textLength="${px(space)}" lengthAdjust="spacingAndGlyphs"` : ''
-    svg.push(`<text transform="translate(${px(cx)} ${px(cy)})${rotate ? ' rotate(-90)' : ''}" font-size="${size}"${anchor === 'middle' ? '' : ` text-anchor="${anchor}"`}${fit}>${escape(value)}</text>`)
+    const fit = shownLength(value) * size * 0.6 > space ? ` textLength="${px(space)}" lengthAdjust="spacingAndGlyphs"` : ''
+    svg.push(`<text transform="translate(${px(cx)} ${px(cy)})${rotate ? ' rotate(-90)' : ''}" font-size="${size}"${anchor === 'middle' ? '' : ` text-anchor="${anchor}"`}${fit}>${labelBody(value, size)}</text>`)
   }
   if (o.title) text(w / 2, 24, o.title, 18, w - 24)
   const [across, down] = flip ? [o.yLabel, o.xLabel] : [o.xLabel, o.yLabel]
@@ -332,14 +333,14 @@ export function renderXYChartSvg(input: unknown, face?: ReportFont): string {
     const ly = (side ? top + 8 : bottom + under + font + tick + 37) + Math.floor(i / cols) * 21
     const style = dash && o.view === 'line' ? ` stroke-dasharray="${dash}"` : ''
     svg.push(`<line x1="${lx}" x2="${lx + 22}" y1="${ly}" y2="${ly}" stroke="${color}" stroke-width="3"${style}/>`)
-    text(lx + 26 + Math.min(colWidth - 34, s.name.length * 7) / 2, ly + 4, s.name, 12, colWidth - 34)
+    text(lx + 26 + Math.min(colWidth - 34, shownLength(s.name) * 7) / 2, ly + 4, s.name, 12, colWidth - 34)
   })
   for (const note of o.annotations ?? []) {
     const isX = note.axis === 'x'
     const at = isX ? category(note.value) : amount(note.value)
     if (isX ? note.value < x0 || note.value > x1 : note.value < y0 || note.value > y1) continue
     rule(isX, note.value, `stroke="${ink}" stroke-dasharray="4 3"`)
-    const room = Math.min(right - left, Math.max(40, note.label.length * tick * .65 + 8))
+    const room = Math.min(right - left, Math.max(40, shownLength(note.label) * tick * .65 + 8))
     const cx = isX !== flip ? Math.max(left + room/2, Math.min(right - room/2, at)) : right - room/2
     const cy = isX !== flip ? top + tick : Math.max(top + tick, at - 5)
     svg.push(`<rect x="${cx-room/2}" y="${cy-tick}" width="${room}" height="${tick+3}" fill="white"/>`)

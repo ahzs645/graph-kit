@@ -1,4 +1,5 @@
 import { check, reportLimits, type Point } from './report-core.js'
+import { plainText } from './rich-text.js'
 import { readXYChart, type XYChart } from './report-xy.js'
 import type { DistributionChart } from './report-distribution.js'
 
@@ -59,8 +60,10 @@ export function parseBinValues(input: string, expected: number, limit: number = 
   return edges ? { values, edges } : { values }
 }
 
+/** Labels lose their markup in a table. */
 export function csvRow(...cells: (string | number)[]) {
-  return cells.map(value => {
+  return cells.map(cell => {
+    const value = typeof cell === 'string' ? plainText(cell) : cell
     // Text may be pasted from an external workbook. Numeric measurements keep their signs.
     const s = typeof value === 'string' && /^\s*[=+@-]/.test(value) ? "'" + value : String(value)
     return /[",\r\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s
