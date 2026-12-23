@@ -72,7 +72,7 @@ function References({ panel: p, patch }: PanelEdit) {
 export function PanelsFields({ figure: f, change }: { figure: Panels; change: (figure: Panels) => void }) {
   return (
     <Section name={`Panels · ${f.panels.length}`} setting="panels">
-      <Items name="Panels" list="panels" items={f.panels.map((p, i) => ({ name: `Panel ${i + 1} · ${plainText(p.label)}` }))}>
+      <Items name="Panels" list="panels" items={f.panels.map((p, i) => ({ name: `Panel ${i + 1}${p.label.trim() ? ` · ${plainText(p.label)}` : ''}` }))}>
         {(i) => {
           const panel = f.panels[i]
           const patch = (value: Partial<Panel>) => change({ ...f, panels: f.panels.map((v, j) => (i === j ? { ...v, ...value } : v)) })
