@@ -113,6 +113,26 @@ export function readStyle(s: Record<string, unknown>): SeriesStyle {
   return result
 }
 
+export const markerShapes = ['circle', 'square', 'triangle', 'diamond'] as const
+export type MarkerShape = (typeof markerShapes)[number]
+export interface MarkerStyle {
+  marker?: MarkerShape
+  /** Outlined, with a white middle. */
+  open?: boolean
+}
+export function readMarker(s: Record<string, unknown>): MarkerStyle {
+  const result: MarkerStyle = {}
+  if (s.marker !== undefined) {
+    check(markerShapes.includes(s.marker as MarkerShape), 'unknown marker shape')
+    result.marker = s.marker as MarkerShape
+  }
+  if (s.open !== undefined) {
+    check(typeof s.open === 'boolean', 'invalid open marker')
+    if (s.open) result.open = true
+  }
+  return result
+}
+
 export function seriesStyle(item: Partial<SeriesStyle>, index: number) {
   return {
     color: item.color && hex.test(item.color) ? item.color : reportColors[index % reportColors.length],

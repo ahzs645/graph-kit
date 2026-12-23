@@ -1,6 +1,6 @@
 import { check, reportLimits, type Point } from './report-core.js'
 import { plainText } from './rich-text.js'
-import { readXYChart, type XYChart } from './report-xy.js'
+import { errorEnds, readXYChart, type XYChart, type XYSeries } from './report-xy.js'
 import type { DistributionChart } from './report-distribution.js'
 
 const decimal = /^[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?$/
@@ -20,21 +20,27 @@ function selection(input: string, bins = false) {
       header = true
       continue
     }
-    check((bins || cells.length === 2) && cells.every(s => decimal.test(s) && Number.isFinite(Number(s))),
-      'Row ' + (i + 1) + (bins ? ' has an invalid measurement.' : ' needs two numbers. Paste X and Y columns without headings.'))
+    check((bins || cells.length >= 2 && cells.length <= 4) && cells.every(s => decimal.test(s) && Number.isFinite(Number(s))),
+      'Row ' + (i + 1) + (bins ? ' has an invalid measurement.' : ' needs two numbers. Paste X and Y columns without headings. A third column is the Y error, and four are X, Y, X error and Y error.'))
     check(rows.length < reportLimits.points && cells.length <= reportLimits.points, 'too many measurements')
     rows.push(cells.map(Number))
   }
+  check(rows.every(r => bins || r.length === rows[0].length), 'every row needs the same number of columns')
   check(rows.length, 'paste measurements first')
   return rows
 }
 
-/** Append at series.length or replace one series in an independent copy. */
+/** Append at series.length or replace one series in an independent copy. Two columns are X and Y. A third is the
+ * Y error, and four are X, Y, X error and Y error. */
 export function pasteXYSeries(chart: XYChart, input: string, index: number, name = ''): XYChart {
   check(Number.isInteger(index) && index >= 0 && index <= chart.series.length, 'choose a series')
   const series = chart.series.slice()
-  const points = selection(input).map(([x, y]): Point => [x, y])
-  series[index] = { ...series[index], name: name.trim() || series[index]?.name || 'Series ' + (index + 1), points }
+  const rows = selection(input)
+  const points = rows.map(([x, y]): Point => [x, y])
+  // Errors describe the measurements they came with.
+  const { xErrors: _x, yErrors: _y, ...old } = series[index] ?? { points }
+  const errors: Partial<XYSeries> = rows[0].length === 2 ? {} : { yErrors: rows.map(r => r[r.length - 1]), ...(rows[0].length === 4 ? { xErrors: rows.map(r => r[2]) } : {}) }
+  series[index] = { ...old, ...errors, name: name.trim() || series[index]?.name || 'Series ' + (index + 1), points }
   return readXYChart({ ...chart, series })
 }
 
@@ -70,12 +76,25 @@ export function csvRow(...cells: (string | number)[]) {
   }).join(',')
 }
 
+/** Lower and upper ends of the error bars of a chart that has any. */
+export function errorColumns(chart: XYChart) {
+  const axes = ([['xErrors', 0, 'X'], ['yErrors', 1, 'Y']] as const).filter(([key]) => chart.series.some(s => s[key]))
+  return {
+    headers: axes.flatMap(([, , name]) => [name + ' lower', name + ' upper']),
+    cells: (s: XYSeries, i: number): (string | number)[] => axes.flatMap(([key, axis]): (string | number)[] => {
+      const error = s[key]?.[i]
+      return error == null ? ['', ''] : errorEnds(s.points[i][axis], error)
+    }),
+  }
+}
+
 /** Export the original data, including hidden series, never rounded SVG coordinates. */
 export function chartCsv(chart: XYChart | DistributionChart, columns: { low?: string; high?: string; value?: string } = {}): string {
   const lines: string[] = []
   if (chart.kind === 'xy') {
-    lines.push(csvRow('Series', chart.options.xLabel || 'X', chart.options.yLabel || 'Y'))
-    for (const s of chart.series) for (const [x, y] of s.points) lines.push(csvRow(s.name, chart.options.categories?.[x] ?? x, y))
+    const errors = errorColumns(chart)
+    lines.push(csvRow('Series', chart.options.xLabel || 'X', chart.options.yLabel || 'Y', ...errors.headers))
+    for (const s of chart.series) s.points.forEach(([x, y], i) => lines.push(csvRow(s.name, chart.options.categories?.[x] ?? x, y, ...errors.cells(s, i))))
   } else {
     const { low = 'Low', high = 'High', value = 'Value' } = columns
     const first = chart.series[0]

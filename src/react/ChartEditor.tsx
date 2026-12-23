@@ -15,6 +15,9 @@ import {
   type XYChart,
   type XYSeries,
   crossPlot,
+  markerShapes,
+  type MarkerShape,
+  type MarkerStyle,
   plainText,
   isCrossPlot,
   publicationFieldsFor,
@@ -566,6 +569,32 @@ export function PublicationFields<F extends Figure>({ chart, onChange }: { chart
   )
 }
 
+function MarkerFields({ value, edit, none }: { value: MarkerStyle; edit: (v: MarkerStyle) => void; none?: boolean }) {
+  return (
+    <>
+      <label>
+        Marker
+        <select
+          value={value.marker ?? ''}
+          onChange={(e) => edit({ marker: (e.target.value || undefined) as MarkerShape | undefined, ...(none && !e.target.value ? { open: undefined } : {}) })}
+        >
+          <option value="">{none ? 'None' : 'Default'}</option>
+          {markerShapes.map((shape) => (
+            <option key={shape} value={shape}>
+              {shape[0].toUpperCase() + shape.slice(1)}
+            </option>
+          ))}
+        </select>
+      </label>
+      <label>
+        <span>
+          <input type="checkbox" checked={!!value.open} disabled={none && !value.marker} onChange={(e) => edit({ open: e.target.checked || undefined })} /> Open marker
+        </span>
+      </label>
+    </>
+  )
+}
+
 export function ChartSeriesFields({ chart, onChange, palette }: Editable & { palette?: readonly string[] }) {
   const set = (series: XYSeries[]) => onChange({ ...chart, series })
   const style = (s: XYSeries, i: number) => seriesStyle({ ...s, color: s.color ?? palette?.[i % palette.length] }, i)
@@ -604,7 +633,10 @@ export function ChartSeriesFields({ chart, onChange, palette }: Editable & { pal
                 </select>
               </label>
             )}
-            <Button action={() => patch({ color: undefined, colors: undefined, dash: undefined })}>Default</Button>
+            {chart.options.view !== 'bar' && (
+              <MarkerFields value={s} edit={patch} none={chart.options.view === 'line'} />
+            )}
+            <Button action={() => patch({ color: undefined, colors: undefined, dash: undefined, marker: undefined, open: undefined })}>Default</Button>
             <Button action={() => patch({ hidden: s.hidden ? undefined : true })}>{s.hidden ? 'Show' : 'Hide'}</Button>
             <Button disabled={i === 0} action={() => move(i - 1)}>
               Move up
@@ -685,7 +717,7 @@ function Measurements({ chart, onChange, onFigure }: Editable & { onFigure: (cha
           ? 'Include headings, category names and numeric columns separated by tabs. Leave missing values blank.'
           : chart.options.categories
             ? 'Zero-based category index and value, without headings.'
-            : 'Two columns, X and Y, without headings.'}
+            : 'Columns X and Y, without headings. A third column is the Y error. Four columns are X, Y, X error and Y error.'}
         <textarea rows={5} value={data} onChange={(e) => setData(e.target.value)} />
       </label>
       <Button disabled={!data.trim()} action={apply}>
@@ -958,6 +990,7 @@ export function AnalysisFields({ figure: f, change }: { figure: Exclude<Figure, 
                           <option value="points">Points</option>
                         </select>
                       </label>
+                      <MarkerFields value={s} edit={update} />
                       {(
                         [
                           ['area', 'Fill under the line'],

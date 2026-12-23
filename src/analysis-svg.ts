@@ -2,8 +2,7 @@ import { readAnalysis, type Boxes, type Extent, type Observation, type Panels } 
 import { labelBody, shownLength, check, escape, grouped, niceRange, niceTicks, outlinedLabel, px, type ReportFont } from './report-core.js'
 import { plainText } from './rich-text.js'
 import type { PlotArea } from './profile.js'
-import { isPublication } from './publication.js'
-import { publicationArtwork } from './publication-svg.js'
+import { publicationArtwork, printed } from './publication-svg.js'
 
 const ink = '#193940',
   muted = '#46616b',
@@ -53,14 +52,14 @@ export function traceRuns(points: readonly Observation[], band = false, maxGap =
 
 export function analysisArtwork(input: unknown, font?: ReportFont): { svg: string; width: number; height: number; plots: PlotArea[] } {
   const a = readAnalysis(input)
-  return isPublication(a.publication) ? publicationArtwork(a, font) : paint(a, font)
+  return printed(a) ? publicationArtwork(a, font) : paint(a, font)
 }
 
 /** Paginate the validated model, never clipped SVG. Reuse the full population's
  * domain on every sheet, including tiles containing only missing observations. */
 export function analysisPages(input: unknown, font?: ReportFont) {
   const a = readAnalysis(input)
-  if (isPublication(a.publication)) return [publicationArtwork(a, font)]
+  if (printed(a)) return [publicationArtwork(a, font)]
   type Item = typeof a
   const pages: Item[] = []
   let domain: Extent | undefined

@@ -1,12 +1,17 @@
-import { labelBody, shownLength, grouped, niceRange, niceTicks, outlinedLabel, type ReportFont, check, color, escape, frameOptions, label, number, px, readStyle, record, renderSeriesLine, reportLimits, seriesStyle } from './report-core.js'
-import type { FrameOptions, Point, SeriesStyle } from './report-core.js'
+import { readMarker, labelBody, shownLength, grouped, niceRange, niceTicks, outlinedLabel, type ReportFont, check, color, escape, frameOptions, label, number, px, readStyle, record, renderSeriesLine, reportLimits, seriesStyle } from './report-core.js'
+import type { FrameOptions, MarkerStyle, Point, SeriesStyle } from './report-core.js'
 import { plainText } from './rich-text.js'
 import { readPublication, type Publication } from './publication.js'
 
 export type AxisLabel = { value: number; label: string }
 export type ChartAnnotation = AxisLabel & { axis: 'x' | 'y' }
-export interface XYSeries extends SeriesStyle {
+/** A distance either side of a point, or one below and one above. Null has none. */
+export type ErrorBar = number | [below: number, above: number] | null
+export interface XYSeries extends SeriesStyle, MarkerStyle {
   points: Point[]
+  /** One for each point, in the units of the axis. */
+  xErrors?: ErrorBar[]
+  yErrors?: ErrorBar[]
   /** One colour per bar, in point order. The series colour fills in for any left out. */
   colors?: string[]
 }
@@ -114,7 +119,7 @@ function parseChart(input: unknown) {
       if (options.categories) check(Number.isInteger(p[0]) && p[0] >= 0 && p[0] < options.categories.length, 'invalid category index')
       return [p[0], p[1]]
     })
-    const result: XYSeries = { ...readStyle(s), points }
+    const result: XYSeries = { ...readStyle(s), ...readMarker(s), points, ...readErrors(s, points.length, options) }
     if (s.colors !== undefined) {
       check(Array.isArray(s.colors) && s.colors.length <= points.length, 'more colours than points')
       result.colors = s.colors.map(color)
@@ -127,6 +132,31 @@ function parseChart(input: unknown) {
   return { spec, domain: ranges(spec) }
 }
 
+function readErrors(s: Record<string, unknown>, count: number, { view, stacked }: XYChart['options']) {
+  const result: Pick<XYSeries, 'xErrors' | 'yErrors'> = {}
+  const size = (v: unknown) => {
+    check(number(v) && v >= 0, 'an error bar needs a length of zero or more')
+    return v
+  }
+  for (const key of ['xErrors', 'yErrors'] as const) {
+    const raw = s[key]
+    if (raw === undefined) continue
+    check(Array.isArray(raw) && raw.length === count, key + ' needs one entry for each point')
+    check(view !== 'bar' || (key === 'yErrors' && !stacked), 'bars take Y error bars when they stand side by side')
+    result[key] = raw.map((v): ErrorBar => {
+      if (v === null) return null
+      if (!Array.isArray(v)) return size(v)
+      check(v.length === 2, 'an error bar is one length or a pair')
+      return [size(v[0]), size(v[1])]
+    })
+  }
+  return result
+}
+
+/** The ends of an error bar around a value. */
+export const errorEnds = (value: number, error: ErrorBar | undefined): [number, number] =>
+  error == null ? [value, value] : typeof error === 'number' ? [value - error, value + error] : [value - error[0], value + error[1]]
+
 export function ranges({ series, options: o }: XYChart) {
   const visible = series.filter(s => !s.hidden)
   check(visible.length, 'show at least one series')
@@ -137,7 +167,7 @@ export function ranges({ series, options: o }: XYChart) {
   let low = Infinity, high = -Infinity
   for (const s of visible) {
     const seen = new Set<number>()
-    for (const point of s.points) {
+    for (const [i, point] of s.points.entries()) {
       const [x, y] = point
       const stack = totals[y < 0 ? 0 : 1]
       const start = o.stacked ? stack.get(x) ?? 0 : 0
@@ -150,8 +180,9 @@ export function ranges({ series, options: o }: XYChart) {
         seen.add(x)
       }
       xs.add(x)
-      low = Math.min(low, start + y)
-      high = Math.max(high, start + y)
+      const [from, to] = errorEnds(start + y, s.yErrors?.[i])
+      low = Math.min(low, from)
+      high = Math.max(high, to)
     }
   }
   if (o.categories) o.categories.forEach((_, i) => xs.add(i))

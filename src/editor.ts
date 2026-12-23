@@ -10,6 +10,7 @@ import {
   publicationFor,
 } from './report.js'
 import { check, record } from './report-core.js'
+import { errorColumns } from './report-data.js'
 
 /** Named assets and raw files take the same allowlisted validation path. */
 export function openFigure(text: string) {
@@ -74,16 +75,17 @@ export function chartTable(chart: ReportChart) {
   const rows: Array<(string | number)[]> = []
   const headers =
     chart.kind === 'xy'
-      ? ['Series', chart.options.xLabel || 'X', chart.options.yLabel || 'Y']
+      ? ['Series', chart.options.xLabel || 'X', chart.options.yLabel || 'Y', ...errorColumns(chart).headers]
       : ['Series', 'Lower edge', 'Upper edge', chart.options.yLabel || 'Value']
   if (chart.kind === 'xy') {
     for (const s of chart.series)
       if (!s.hidden)
-        s.points.forEach(([x, y]: Point) =>
+        s.points.forEach(([x, y]: Point, i) =>
           rows.push([
             s.name,
             chart.options.categories?.[x] ?? chart.options.xTicks?.find((t) => t.value === x)?.label ?? x,
             y,
+            ...errorColumns(chart).cells(s, i),
           ]),
         )
   } else {

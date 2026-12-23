@@ -1,7 +1,6 @@
 import { analysisPages } from './analysis-svg.js'
 import { isAnalysisKind } from './analysis.js'
-import { isPublication } from './publication.js'
-import { publicationArtwork } from './publication-svg.js'
+import { publicationArtwork, printed } from './publication-svg.js'
 import { readFigure, renderChartSvg, type Figure, type ReportFont } from './report.js'
 
 export interface FigurePage {
@@ -21,9 +20,9 @@ export function artwork(svg: string): FigurePage {
 }
 
 export function printPages(source: Figure, font?: ReportFont): FigurePage[] {
-  if (isPublication(source.publication)) {
+  if (printed(source)) {
     const { svg, width, height, widthMm } = publicationArtwork(readFigure(source), font)
-    return [{ svg, width, height, widthMm }]
+    return [source.publication ? { svg, width, height, widthMm } : { svg, width, height }]
   }
   if (isAnalysisKind(source.kind))
     return analysisPages(source, font).map(({ svg, width, height }) => ({ svg, width, height }))

@@ -5,15 +5,14 @@ export { readAnalysis, analysisRows, analysisCsv } from './analysis.js'
 export type { AnalysisFigure, Panels, Trace, Panel, Matrix, Boxes, Bins, Radar } from './analysis.js'
 export { analysisArtwork } from './analysis-svg.js'
 export { profileCursor } from './profile.js'
-import { isPublication } from './publication.js'
-import { publicationArtwork } from './publication-svg.js'
+import { publicationArtwork, printed } from './publication-svg.js'
 import { record, type ReportFont } from './report-core.js'
 import { readDistribution, renderDistributionSvg, type DistributionChart } from './report-distribution.js'
 import { readXYChart, renderXYChartSvg, type XYChart } from './report-xy.js'
 
-export { moveSeries, seriesStyle, reportColors, reportDashes, reportLimits, renderSeriesLine } from './report-core.js'
-export type { FrameOptions, ReportFont, PlotBox, Point, SeriesStyle } from './report-core.js'
-export { readXYChart, type XYChart, type XYSeries, type AxisLabel, type ChartAnnotation } from './report-xy.js'
+export { markerShapes, moveSeries, seriesStyle, reportColors, reportDashes, reportLimits, renderSeriesLine } from './report-core.js'
+export type { FrameOptions, ReportFont, MarkerShape, MarkerStyle, PlotBox, Point, SeriesStyle } from './report-core.js'
+export { readXYChart, type XYChart, type ErrorBar, type XYSeries, type AxisLabel, type ChartAnnotation } from './report-xy.js'
 export { distributionPoints, readDistribution, type DistributionChart, type DistributionSeries } from './report-distribution.js'
 export { pasteXYSeries, parseBinValues, chartCsv } from './report-data.js'
 export {
@@ -50,11 +49,9 @@ export function readFigure(input: unknown): Figure {
 }
 
 export function renderChartSvg(input: unknown, font?: ReportFont): string {
-  if (record(input).publication !== undefined) {
-    const figure = readFigure(input)
-    if (isPublication(figure.publication)) return publicationArtwork(figure, font).svg
-  }
   if (isAnalysisKind(record(input).kind)) return analysisArtwork(input, font).svg
+  const chart = readChart(input)
+  if (printed(chart)) return publicationArtwork(chart, font).svg
   return record(input).kind === 'distribution' ? renderDistributionSvg(input, font) : renderXYChartSvg(input, font)
 }
 

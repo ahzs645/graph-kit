@@ -226,6 +226,12 @@ const svg = renderChartSvg({
 
 The width suggestions are starting points. Check your journal's own instructions. PNG files from the editor, and from `rasterizeSvg` without a pixel width, are 600 dots per inch at the printed width.
 
+### Error bars and markers
+
+An XY series takes `yErrors` and `xErrors` with one entry for each point: a distance either side, a pair `[below, above]`, or null for none. Automatic ranges include them. They work on lines, scatter plots and, for Y, on bars that stand side by side. In a panels figure use `band`, `range` and `marksOnly` for Y intervals. CSV and the data table give the lower and upper ends. In the editor, paste a third column for the Y error, or four columns for X, Y, X error and Y error.
+
+`marker` is `circle`, `square`, `triangle` or `diamond`, and `open: true` outlines it. Both work on XY series and on the series of a panels figure. An XY line shows markers only when it has a `marker`. A chart that uses error bars or markers is drawn by the publication renderer even without a `publication` object, in the screen style at the chart's own size.
+
 ### Subscripts, superscripts and italics
 
 Titles, axis titles, legend entries, tick labels, categories and line labels take a small markup in every figure kind.

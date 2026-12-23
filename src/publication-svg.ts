@@ -4,11 +4,11 @@ import type { AnalysisFigure, Boxes, Bins, Extent, Matrix, Panels, Radar } from 
 import { gradeBar, limits, traceRuns } from './analysis-svg.js'
 import type { PlotArea } from './profile.js'
 import { isPublication, publicationTarget, publicationValue, type Publication, type PublicationLegend } from './publication.js'
-import { check, clippedPath, escape, grouped, niceRange, niceTicks, seriesStyle, type Point, type ReportFont } from './report-core.js'
+import { type MarkerShape, check, clippedPath, escape, grouped, niceRange, niceTicks, seriesStyle, type Point, type ReportFont } from './report-core.js'
 import { project, type DistributionChart } from './report-distribution.js'
 import { drawText, textWidth, wrapText, type Type } from './report-text.js'
 import { plainText } from './rich-text.js'
-import { ranges, type XYChart } from './report-xy.js'
+import { errorEnds, ranges, type XYChart } from './report-xy.js'
 
 type Source = XYChart | DistributionChart | AnalysisFigure
 type Tick = { value: number; label: string }
@@ -33,6 +33,8 @@ interface Entry {
   dash?: string
   /** A line that also carries its observations. */
   dots?: boolean
+  shape?: MarkerShape
+  open?: boolean
   width?: number
 }
 interface Box {
@@ -110,8 +112,15 @@ class Pen {
     this.along(points)
     return !!d
   }
-  dot(x: number, y: number, fill: string) {
-    this.parts.push(`<circle cx="${place(x)}" cy="${place(y)}" r="${place(this.s.marker / 2)}" fill="${fill}"/>`)
+  dot(x: number, y: number, color: string, shape: MarkerShape = 'circle', open = false) {
+    const width = Math.max(0.5, this.s.line * 0.7)
+    // The outline of an open marker stays inside the size of a filled one. The shapes have about equal areas.
+    const r = this.s.marker / 2 - (open ? width / 2 : 0)
+    const paint = open ? `fill="${paper}" stroke="${color}" stroke-width="${place(width)}"` : `fill="${color}"`
+    const at = (points: number[][]) => points.map(([a, b]) => place(x + a * r) + ',' + place(y + b * r)).join(' ')
+    if (shape === 'circle') this.parts.push(`<circle cx="${place(x)}" cy="${place(y)}" r="${place(r)}" ${paint}/>`)
+    else if (shape === 'square') this.parts.push(`<rect x="${place(x - r * 0.9)}" y="${place(y - r * 0.9)}" width="${place(r * 1.8)}" height="${place(r * 1.8)}" ${paint}/>`)
+    else this.parts.push(`<polygon points="${at(shape === 'triangle' ? [[0, -1.35], [1.17, 0.68], [-1.17, 0.68]] : [[0, -1.27], [1.27, 0], [0, 1.27], [-1.27, 0]])}" ${paint}/>`)
     this.busy.push([x, y])
   }
   text(value: string, x: number, y: number, options: Parameters<typeof drawText>[4] = {}) {
@@ -270,7 +279,7 @@ function drawLegend(pen: Pen, rows: ReturnType<typeof legendRows>, x: number, y:
     else if (e.mark === 'bar') pen.rect(l + rows.sample * 0.2, mid - size * 0.35, rows.sample * 0.6, size * 0.7, e.color)
     else {
       if (e.mark === 'line') pen.line(l, mid, l + rows.sample, mid, e.color, e.width ?? line, e.dash)
-      if (e.mark === 'dot' || e.dots) pen.dot(l + rows.sample / 2, mid, e.color)
+      if (e.mark === 'dot' || e.dots) pen.dot(l + rows.sample / 2, mid, e.color, e.shape, e.open)
     }
     lines.forEach((t, i) => pen.text(t, l + rows.sample + rows.gap, y + c.y + size * (0.95 + i * 1.2), { anchor: 'start', room: c.w - rows.sample - rows.gap + 0.01 }))
   }
@@ -570,12 +579,16 @@ function xyFrame(chart: XYChart, p: Publication, s: Style, pen: Pen): Frame {
   let y: Axis = { lo: y0, hi: y1, title: o.yLabel, format }
   if (!bars) {
     let lo = Infinity, hi = -Infinity
-    for (const t of visible) for (const [, v] of t.points) {
-      lo = Math.min(lo, v)
-      hi = Math.max(hi, v)
-    }
+    let left = Infinity, right = -Infinity
+    for (const t of visible) t.points.forEach(([u, v], i) => {
+      const [a, b] = errorEnds(u, t.xErrors?.[i]), [c, d] = errorEnds(v, t.yErrors?.[i])
+      left = Math.min(left, a)
+      right = Math.max(right, b)
+      lo = Math.min(lo, c)
+      hi = Math.max(hi, d)
+    })
     const pad = o.view === 'scatter'
-    const across: Reach = { lo: sorted[0], hi: sorted[sorted.length - 1], min: o.xMin, max: o.xMax, pad, round: pad && !o.xStep && !o.xTicks }
+    const across: Reach = { lo: left, hi: right, min: o.xMin, max: o.xMax, pad, round: pad && !o.xStep && !o.xTicks }
     const up: Reach = { lo, hi, min: o.yMin, max: o.yMax, pad, round: !o.yStep && !o.yTicks }
     const [a, b] = equal ? [together(across, up), together(across, up)] : [reach(across), reach(up)]
     x = { ...x, lo: a[0], hi: a[1] }
@@ -624,17 +637,19 @@ function xyFrame(chart: XYChart, p: Publication, s: Style, pen: Pen): Frame {
       const base = held(origin), end = held(total)
       const [bx, by, bw, bh] = flip ? [Math.min(base, end), l, Math.abs(base - end), r - l] : [l, Math.min(base, end), r - l, Math.abs(base - end)]
       pen.rect(bx, by, bw, bh, v.colors?.[j] ?? styles[i].color)
+      if (v.yErrors?.[j] != null) whisker(pen, b, flip ? by + bh / 2 : bx + bw / 2, errorEnds(value, v.yErrors[j]), s.ink, flip)
       for (let k = 0; k <= 10; k++) pen.busy.push([bx + (bw * k) / 10, by], [bx + bw / 2, by + (bh * k) / 10])
       if (!o.dataLabels || total < y.lo || total > y.hi) return
+      const reach = errorEnds(value, v.yErrors?.[j])[value < 0 ? 0 : 1], tip = held(reach)
       const text = show(value), w = textWidth(text, pen.type)
-      const beside = flip ? end + (value < 0 ? -1 : 1) * (w / 2 + s.size * 0.35) : bx + bw / 2
-      for (const t of [-0.5, 0, 0.5]) pen.busy.push([beside + t * w, flip ? by + bh / 2 : end + (value < 0 ? 0.7 : -0.7) * s.size])
+      const beside = flip ? tip + (value < 0 ? -1 : 1) * (w / 2 + s.size * 0.35) : bx + bw / 2
+      for (const t of [-0.5, 0, 0.5]) pen.busy.push([beside + t * w, flip ? by + bh / 2 : tip + (value < 0 ? 0.7 : -0.7) * s.size])
       if (o.stacked) {
         if (bw < w + 2 || bh < s.size * 1.2) return
         pen.rect(bx + (bw - w) / 2 - 1, by + bh / 2 - s.size * 0.55, w + 2, s.size * 1.1, paper)
         pen.text(text, bx + bw / 2, by + bh / 2 + s.size * 0.35)
-      } else if (flip) pen.text(text, end + (value < 0 ? -1 : 1) * s.size * 0.35, by + bh / 2 + s.size * 0.35, { anchor: value < 0 ? 'end' : 'start' })
-      else pen.text(text, bx + bw / 2, value < 0 ? end + s.size : end - s.size * 0.35, { room: Math.max(bw, (gap * along) / (x.hi - x.lo) / group) })
+      } else if (flip) pen.text(text, tip + (value < 0 ? -1 : 1) * s.size * 0.35, by + bh / 2 + s.size * 0.35, { anchor: value < 0 ? 'end' : 'start' })
+      else pen.text(text, bx + bw / 2, value < 0 ? tip + s.size : tip - s.size * 0.35, { room: Math.max(bw, (gap * along) / (x.hi - x.lo) / group) })
     }))
     if (y.lo < 0 && y.hi > 0) {
       if (flip) pen.line(amount(0), b.top, amount(0), b.bottom, s.ink)
@@ -645,7 +660,7 @@ function xyFrame(chart: XYChart, p: Publication, s: Style, pen: Pen): Frame {
   return {
     x: across, y: up, shape: 1.5, grid: { x: grid && !across.category, y: grid && !up.category },
     entries: [
-      ...visible.map((v, i): Entry => ({ label: v.name, color: styles[i].color, dash: styles[i].dash, mark: bars ? 'bar' : o.view === 'line' ? 'line' : 'dot' })),
+      ...visible.map((v, i): Entry => ({ label: v.name, color: styles[i].color, dash: styles[i].dash, mark: bars ? 'bar' : o.view === 'line' ? 'line' : 'dot', dots: !!v.marker, shape: v.marker, open: v.open })),
       ...refs.entries,
     ],
     paint(b, pen) {
@@ -657,7 +672,12 @@ function xyFrame(chart: XYChart, p: Publication, s: Style, pen: Pen): Frame {
         visible.forEach((v, i) => {
           const points = v.points.map(([a, c]): Point => [b.x(a), b.y(c)])
           const { color, dash } = styles[i]
-          const dots = (some: Point[]) => some.filter(inside).forEach(([a, c]) => { pen.dot(a, c, color); marks++ })
+          const dots = (some: Point[]) => some.filter(inside).forEach(([a, c]) => { pen.dot(a, c, color, v.marker, v.open); marks++ })
+          v.points.forEach((point, j) => {
+            if (!inside(points[j])) return
+            if (v.xErrors?.[j] != null) whisker(pen, b, points[j][1], errorEnds(point[0], v.xErrors[j]), color, true)
+            if (v.yErrors?.[j] != null) whisker(pen, b, points[j][0], errorEnds(point[1], v.yErrors[j]), color)
+          })
           if (o.view === 'scatter') return dots(points)
           let start = 0
           for (let j = 1; j <= points.length; j++) {
@@ -666,6 +686,7 @@ function xyFrame(chart: XYChart, p: Publication, s: Style, pen: Pen): Frame {
             else if (pen.path(points.slice(start, j), b, color, s.line, dash)) marks++
             start = j
           }
+          if (v.marker) dots(points)
         })
         check(marks, 'no measurements inside the selected range')
       }
@@ -730,7 +751,7 @@ function panelFrames(a: Panels, p: Publication, s: Style, pen: Pen): Frame[] {
     const title = panel.yLabel ?? (panel.unit && panel.label ? panel.label + (/[()]/.test(panel.unit) ? ', ' + panel.unit : ` (${panel.unit})`) : panel.label || panel.unit)
     const short = visible.map((v) => {
       const runs = traceRuns(v.points, false, a.maxGap)
-      return { v, runs, dash: v.dashed ? pen.dash('7 5') : '', dots: (run: { length: number }) => v.marksOnly || (run.length < 45 && !v.dashed && !v.area && !v.lineOnly) || run.length === 1 }
+      return { v, runs, dash: v.dashed ? pen.dash('7 5') : '', dots: (run: { length: number }) => v.marksOnly || !!v.marker || (run.length < 45 && !v.dashed && !v.area && !v.lineOnly) || run.length === 1 }
     })
     const xAxis: Axis = { lo: domain[0], hi: domain[1], title: index === seen.length - 1 ? a.xLabel : undefined, fixed: a.ticks?.filter((t) => t.value >= domain[0] && t.value <= domain[1]) }
     const graded = visible.some((v) => v.grades)
@@ -746,7 +767,7 @@ function panelFrames(a: Panels, p: Publication, s: Style, pen: Pen): Frame[] {
       entries: a.legend === false && !p.legend ? [] : [
         ...short.map(({ v, runs, dash, dots }): Entry => ({
           label: [v.name, v.band].filter(Boolean).join(', '),
-          color: v.color!, dash,
+          color: v.color!, dash, shape: v.marker, open: v.open,
           mark: v.bandOnly ? 'fill' : v.marksOnly ? 'dot' : 'line',
           dots: !v.bandOnly && !v.marksOnly && runs.some((r) => r.length > 1 && dots(r)),
         })),
@@ -785,7 +806,7 @@ function panelFrames(a: Panels, p: Publication, s: Style, pen: Pen): Frame[] {
         for (const { v, runs, dots } of short) {
           if (v.bandOnly) continue
           if (v.marksOnly && v.band) for (const run of traceRuns(v.points, true, a.maxGap)) for (const t of run) whisker(pen, b, b.x(t.x), t.range!, v.color!)
-          for (const run of runs) if (dots(run)) for (const t of run) pen.dot(...at(t.x, t.y!), v.color!)
+          for (const run of runs) if (dots(run)) for (const t of run) pen.dot(...at(t.x, t.y!), v.color!, v.marker, v.open)
           if (v.ends && runs.length) {
             const last = runs[runs.length - 1].slice(-1)[0], r = s.marker * 0.8
             pen.dot(...at(runs[0][0].x, runs[0][0].y!), '#16a34a')
@@ -800,11 +821,17 @@ function panelFrames(a: Panels, p: Publication, s: Style, pen: Pen): Frame[] {
 }
 
 /** An interval with caps as wide as the marker it belongs to. */
-function whisker(pen: Pen, b: Box, x: number, [lo, hi]: Extent, stroke: string) {
+function whisker(pen: Pen, b: Box, at: number, ends: Extent, stroke: string, level = false) {
   const { rule, marker } = pen.s
-  const [y0, y1] = [b.y(lo), b.y(hi)]
-  pen.path([[x, y0], [x, y1]], b, stroke, rule)
-  for (const y of [y0, y1]) if (y >= b.top - 0.01 && y <= b.bottom + 0.01) pen.line(x - marker / 2, y, x + marker / 2, y, stroke, rule)
+  const half = marker / 2
+  const [from, to] = level ? [b.left, b.right] : [b.top, b.bottom]
+  const [p, q] = ends.map(level ? b.x : b.y)
+  pen.path(level ? [[p, at], [q, at]] : [[at, p], [at, q]], b, stroke, rule)
+  for (const v of [p, q]) {
+    if (v < from - 0.01 || v > to + 0.01) continue
+    if (level) pen.line(v, at - half, v, at + half, stroke, rule)
+    else pen.line(at - half, v, at + half, v, stroke, rule)
+  }
 }
 
 function histogramFrame(a: Bins, p: Publication, s: Style): Frame {
@@ -974,11 +1001,16 @@ function radarArt(a: Radar, p: Publication, s: Style, pen: Pen) {
   return top + 1
 }
 
+/** Whether this renderer draws a figure: it has settings for print, or marks that only this renderer has. */
+export const printed = (figure: Source): boolean =>
+  isPublication(figure.publication) ||
+  (figure.kind === 'xy' && figure.series.some((s) => s.marker || s.open || s.xErrors || s.yErrors)) ||
+  (figure.kind === 'panels' && figure.panels.some((q) => q.series.some((s) => s.marker || s.open)))
+
 /** Draw a validated figure at its printed size. The SVG says how wide it is in millimetres, and its plain
  * width and height are the same size in CSS pixels. */
 export function publicationArtwork(figure: Source, font?: ReportFont) {
-  const p = figure.publication
-  check(isPublication(p), 'the figure has no publication settings')
+  const p = figure.publication ?? {}
   const s = styleOf(figure, p)
   // A chart that hides its own legend keeps it hidden, and on screen settings the chart's own place is used.
   if (!p.legend && 'legend' in figure.options) {
@@ -1006,7 +1038,7 @@ export function publicationArtwork(figure: Source, font?: ReportFont) {
   const mm = (points: number) => Number(((points * 25.4) / 72).toFixed(2))
   const o = figure.options
   const name = o.title || (figure.kind === 'xy' ? [figure.options.yLabel, figure.options.xLabel].filter(Boolean).join(' vs ') : '') || o.description || publicationTarget(figure)
-  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${wide}" height="${tall}" viewBox="0 0 ${place(s.width)} ${place(viewHeight)}" data-width-mm="${mm(s.width)}" data-height-mm="${mm(viewHeight)}" role="img">` +
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${wide}" height="${tall}" viewBox="0 0 ${place(s.width)} ${place(viewHeight)}"${isPublication(p) ? ` data-width-mm="${mm(s.width)}" data-height-mm="${mm(viewHeight)}"` : ''} role="img">` +
     `<title>${escape(plainText(name))}</title>${o.description ? `<desc>${escape(o.description)}</desc>` : ''}` +
     `<rect width="100%" height="100%" fill="${paper}"/><g font-family="${escape(s.family)}">${pen.parts.join('')}</g></svg>`
   return { svg, width: wide, height: tall, widthMm: mm(s.width), heightMm: mm(viewHeight), plots }

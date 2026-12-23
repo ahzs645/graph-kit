@@ -1,13 +1,13 @@
 /** Portable analysis figures. Every panel uses the same physical X axis.
  * Ranges are supplied by the producer. A missing centre or bound never implies zero. */
-import { check, label, number, record, reportColors } from './report-core.js'
+import { check, label, number, readMarker, record, reportColors, type MarkerStyle } from './report-core.js'
 import { csvRow } from './report-data.js'
 import { readPublication, type Publication, type PublicationTarget } from './publication.js'
 import type { AxisLabel } from './report-xy.js'
 
 export type Extent = readonly [number, number]
 export type Observation = { x: number; y: number | null; range?: Extent | null; note?: string }
-export type Trace = {
+export type Trace = MarkerStyle & {
   name: string
   color?: string
   band?: string
@@ -161,6 +161,7 @@ export function readAnalysis(input: unknown): AnalysisFigure {
           name: label(s.name),
           color: colour(s.color, i),
           points,
+          ...readMarker(s),
           ...(band ? { band } : {}),
           ...(s.hidden ? { hidden: true } : {}),
           ...(s.marksOnly ? { marksOnly: true } : {}),
