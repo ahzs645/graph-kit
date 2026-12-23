@@ -68,7 +68,7 @@ export function SplitFields({ chart, onChange, toGrid }: Editable & { /** Makes 
   return (
     <Section name="Split into panels" note={split ? undefined : 'Draws one small chart for each month, site or season, with shared axes.'}>
       <Fields>
-        <Choice<SplitBy> name="One panel for each" value={by} set={start} disabled={!!o.inset}
+        <Choice<SplitBy> name="One panel for each" setting="split" value={by} set={start} disabled={!!o.inset}
           title={o.inset ? 'A chart with an inset cannot be split' : undefined}
           choices={[['', 'No split'], ...(Object.keys(kinds) as SplitBy[]).map((k) => [k, kinds[k]] as const)]} />
         {split && (

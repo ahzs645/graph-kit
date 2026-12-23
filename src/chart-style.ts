@@ -277,6 +277,8 @@ function publicationOf(figure: Figure, style: ChartStyle, beneath = false): Publ
   // A figure without a legend keeps it hidden.
   const hidden = own.legend === 'none' || (own.legend === undefined && 'legend' in figure.options && figure.options.legend === 'none')
   if (hidden) delete given.legend
+  // The size of a slide or a poster, which text this large was made for, does not follow into a journal.
+  const wall = (own.fontSizePt ?? 0) >= 14
   const widths = style.widthsMm, many = figure.kind === 'grid' || split
   if (beneath) {
     const under: Publication = { ...given, ...own }
@@ -288,11 +290,10 @@ function publicationOf(figure: Figure, style: ChartStyle, beneath = false): Publ
   const out: Publication = { ...given, ...kept }
   if (widths && !typed.widthMm) {
     // A figure of many plots needs the page. Any other keeps the column width it was made for.
-    const wide = own.widthMm ?? (many ? Infinity : 0)
+    const wide = (wall ? undefined : own.widthMm) ?? (many ? Infinity : 0)
     out.widthMm = widths.find((w) => w >= wide - 1) ?? widths[widths.length - 1]
   }
-  if (own.heightMm !== undefined && given.heightMm === undefined && own.widthMm && out.widthMm && target !== 'matrix' && target !== 'radar'
-    && !builtInStyles.some(({ style: s }) => s.publication.widthMm === own.widthMm && s.publication.heightMm === own.heightMm))
+  if (own.heightMm !== undefined && given.heightMm === undefined && own.widthMm && out.widthMm && target !== 'matrix' && target !== 'radar' && !wall)
     out.heightMm = Math.round(Math.min(600, Math.max(30, (own.heightMm * out.widthMm) / own.widthMm)) * 10) / 10
   return fitted(figure, out, given.heightMm !== undefined)
 }

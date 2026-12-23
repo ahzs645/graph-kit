@@ -150,7 +150,7 @@ export function StyleFields({ figure, change, styles: s, say }: {
           <Row><Button disabled={!name.trim() || taken(name)} action={save}>Save style</Button></Row>
         </Section>
       )}
-      <FileField name="Open a chart style file" accept=".json,application/json" open={open} />
+      <Section name="Chart style file" note={s.store ? undefined : 'Its style is applied at once.'}><FileField name="Open a chart style file" accept=".json,application/json" open={open} /></Section>
       {s.damaged.length > 0 && (
         <div className="gk-notice gk-section">
           {s.damaged.map((d) => (

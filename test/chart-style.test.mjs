@@ -102,7 +102,7 @@ test('widths follow the figure: a wide one stays wide, many panels take the page
   assert.equal(applyStyle({ ...compare, publication: { widthMm: 169.2, heightMm: 100 } }, { ...acs, widthsMm: [84.6] }).publication.heightMm, 50)
   // A slide's height does not follow into a journal.
   const slides = builtInStyles.find((s) => s.id === 'slides').style
-  assert.equal(applyStyle(applyStyle(compare, slides), acs).publication.heightMm, undefined)
+  assert.deepEqual(applyStyle(applyStyle(compare, slides), acs), applyStyle(compare, acs))
   const square = applyStyle({ ...compare, publication: { aspect: { mode: 'equal' } } }, slides).publication
   assert.deepEqual([square.widthMm, square.heightMm], [190.5, undefined])
   const hidden = xy([{ name: 'A', points }], { legend: 'none' })

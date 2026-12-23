@@ -3,7 +3,7 @@ import type { Entry } from './print-layout.js'
 import type { TextMark } from './print-pen.js'
 import { plainText } from './rich-text.js'
 
-export const checkRules = ['example', 'text-size', 'text-squeezed', 'line-width', 'overlap', 'cut', 'outside', 'error-bars', 'unequal-axes', 'axis-title', 'unit', 'legend', 'colour-blind', 'grey', 'faint', 'crowded', 'few-readings', 'whiskers', 'size'] as const
+export const checkRules = ['example', 'text-size', 'text-squeezed', 'line-width', 'overlap', 'cut', 'outside', 'error-bars', 'unequal-axes', 'axis-title', 'unit', 'legend', 'colour-blind', 'grey', 'faint', 'crowded', 'split', 'few-readings', 'whiskers', 'size'] as const
 export type CheckRule = (typeof checkRules)[number]
 export interface Finding {
   rule: CheckRule

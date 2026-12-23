@@ -5,7 +5,8 @@ import { pageSettings, type Publication } from './publication.js'
 import { check, label, number, record, seriesStyle, type Point } from './report-core.js'
 import { fitBand, fitText, seriesFit } from './report-fit.js'
 import { monthNames, parseTime, weekdayNames as days } from './report-time.js'
-import { dashOf, errorEnds, type XYChart, type XYSeries } from './report-xy.js'
+import { plainText } from './rich-text.js'
+import { dashOf, drawOf, errorEnds, type XYChart, type XYSeries } from './report-xy.js'
 
 export const splitKinds = ['value', 'month', 'season', 'year', 'weekday', 'series'] as const
 /** What makes a panel: the text of `groups`, the part of a date, or the series itself. */
@@ -145,6 +146,10 @@ export function splitChart(chart: XYChart): { grid: Grid; notes: string[] } {
   check(names.length <= splitLimits.panels, `this splits the chart into ${names.length} panels, and a figure holds up to ${splitLimits.panels}. Split it by something with fewer values`)
   const lost = (split.order ?? []).filter((n) => !names.includes(n))
   if (lost.length) notes.push(`No data for ${lost.slice(0, 3).map((n) => `“${n}”`).join(', ')}${lost.length > 3 ? ` and ${lost.length - 3} more` : ''} in the order of the panels.`)
+
+  // A curve may well stand in every panel. Points without a group are more likely an oversight.
+  const everywhere = chart.series.filter((s) => !s.hidden && !splits(s, split, o) && drawOf(s, o.view) !== 'line')
+  if (everywhere.length) notes.push(`${everywhere.slice(0, 3).map((s) => `“${plainText(s.name)}”`).join(', ')}${everywhere.length > 3 ? ` and ${everywhere.length - 3} more` : ''} ${everywhere.length > 1 ? 'have' : 'has'} no groups, so every panel shows all the points. Give each point its group.`)
 
   const p = chart.publication ?? {}
   const page: Publication = {}, own: Publication = {}

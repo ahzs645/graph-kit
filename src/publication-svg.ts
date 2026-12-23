@@ -424,7 +424,7 @@ function splitArt({ grid, notes }: ReturnType<typeof splitChart>, font?: ReportF
   const all = art.pen.found, once = all.filter((v, i) => all.findIndex((o) => o.rule === v.rule && o.message === v.message) === i)
   for (const v of once) if (all.filter((o) => o.rule === v.rule && o.message === v.message).length > 1) delete v.panel
   all.splice(0, all.length, ...once)
-  for (const note of notes) art.pen.tell('advice', 'few-readings', note)
+  for (const note of notes) art.pen.tell('advice', 'split', note)
   return art
 }
 function compose(figure: Source, font?: ReportFont): { svg: string; width: number; height: number; widthMm: number; heightMm: number; plots: PlotArea[]; pen: Pen & { height: number } } {

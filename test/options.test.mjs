@@ -209,3 +209,10 @@ test('groups and counts paste as one column and leave with the data', () => {
   assert.throws(() => pasteGroups(base, 'a', 0), /1 groups for 2 points/)
   assert.throws(() => pasteCounts(base, '1\nx', 0), /Row 2/)
 })
+
+test('points without groups in a split chart are pointed out', () => {
+  const two = { ...pairs, series: [...pairs.series, { name: 'Other', points: [[1, 2]] }] }
+  const found = checkFigure(two).filter((v) => v.rule === 'split')
+  assert.deepEqual(found.map((v) => v.message), ['“Other” has no groups, so every panel shows all the points. Give each point its group.'])
+  assert.deepEqual(checkFigure({ ...two, series: [two.series[0], { ...two.series[1], draw: 'line' }] }).filter((v) => v.rule === 'split'), [])
+})
