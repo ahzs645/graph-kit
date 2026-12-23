@@ -1,5 +1,6 @@
 import { outlinedLabel, type ReportFont, check, escape, frameOptions, label, number, px, readStyle, record, renderSeriesLine, reportLimits, seriesStyle } from './report-core.js'
 import type { FrameOptions, Point, SeriesStyle } from './report-core.js'
+import { readPublication, type Publication } from './publication.js'
 
 export interface DistributionSeries extends SeriesStyle {
   edges: number[]
@@ -9,6 +10,7 @@ export interface DistributionChart {
   kind: 'distribution'
   version: 1
   source?: string
+  publication?: Publication
   series: DistributionSeries[]
   options: FrameOptions & {
     view: 'bins' | 'cumulative'
@@ -52,6 +54,7 @@ export function readDistribution(input: unknown): DistributionChart {
   check(series.some(s => !s.hidden), 'show at least one series')
   const result: DistributionChart = { kind: 'distribution', version: 1, options, series }
   if (data.source !== undefined) result.source = label(data.source)
+  if (data.publication !== undefined) result.publication = readPublication(data.publication, 'distribution')
   return result
 }
 

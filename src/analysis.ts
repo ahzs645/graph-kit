@@ -2,6 +2,7 @@
  * Ranges are supplied by the producer. A missing centre or bound never implies zero. */
 import { check, label, number, record, reportColors } from './report-core.js'
 import { csvRow } from './report-data.js'
+import { readPublication, type Publication, type PublicationTarget } from './publication.js'
 import type { AxisLabel } from './report-xy.js'
 
 export type Extent = readonly [number, number]
@@ -34,7 +35,7 @@ export type Panel = {
   domain?: Extent
   references?: readonly Guide[]
 }
-type Metadata = { version: 1; source?: string; options: { title: string; description?: string } }
+type Metadata = { version: 1; source?: string; publication?: Publication; options: { title: string; description?: string } }
 export type Panels = Metadata & {
   kind: 'panels'
   xLabel: string
@@ -123,6 +124,8 @@ export function readAnalysis(input: unknown): AnalysisFigure {
   if (o.description !== undefined) meta.options.description = label(o.description)
   if (data.source !== undefined) meta.source = label(data.source)
   const { kind } = data
+  check(isAnalysisKind(kind), 'unsupported analysis figure')
+  if (data.publication !== undefined) meta.publication = readPublication(data.publication, kind as PublicationTarget)
   if (kind === 'panels') {
     let remaining = 50000
     const panels = many(data.panels, 12).map((value) => {

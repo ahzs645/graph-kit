@@ -1,5 +1,6 @@
 import { grouped, niceRange, niceTicks, outlinedLabel, type ReportFont, check, color, escape, frameOptions, label, number, px, readStyle, record, renderSeriesLine, reportLimits, seriesStyle } from './report-core.js'
 import type { FrameOptions, Point, SeriesStyle } from './report-core.js'
+import { readPublication, type Publication } from './publication.js'
 
 export type AxisLabel = { value: number; label: string }
 export type ChartAnnotation = AxisLabel & { axis: 'x' | 'y' }
@@ -12,6 +13,8 @@ export interface XYChart {
   kind: 'xy'
   version: 1
   source?: string
+  /** Artwork for a printed page. Absent draws the chart as on screen. */
+  publication?: Publication
   series: XYSeries[]
   options: FrameOptions & {
     view: 'line' | 'scatter' | 'bar'
@@ -119,6 +122,7 @@ function parseChart(input: unknown) {
   })
   const spec: XYChart = { kind: 'xy', version: 1, series, options }
   if (data.source !== undefined) spec.source = label(data.source)
+  if (data.publication !== undefined) spec.publication = readPublication(data.publication, view)
   return { spec, domain: ranges(spec) }
 }
 

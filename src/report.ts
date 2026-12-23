@@ -14,6 +14,27 @@ export type { FrameOptions, ReportFont, PlotBox, Point, SeriesStyle } from './re
 export { readXYChart, type XYChart, type XYSeries, type AxisLabel, type ChartAnnotation } from './report-xy.js'
 export { distributionPoints, readDistribution, type DistributionChart, type DistributionSeries } from './report-distribution.js'
 export { pasteXYSeries, parseBinValues, chartCsv } from './report-data.js'
+export {
+  crossPlot,
+  isCrossPlot,
+  isPublication,
+  publicationFields,
+  publicationFieldsFor,
+  publicationFor,
+  publicationTarget,
+  publicationValue,
+  readPublication,
+} from './publication.js'
+export type {
+  Publication,
+  PublicationAspect,
+  PublicationChoice,
+  PublicationField,
+  PublicationLegend,
+  PublicationPreset,
+  PublicationTarget,
+  ReferenceLine,
+} from './publication.js'
 export type ReportChart = XYChart | DistributionChart
 
 export function readChart(input: unknown): ReportChart {
