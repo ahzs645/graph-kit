@@ -9,6 +9,7 @@ import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { blankChart, openFigure } from '../dist/editor.js'
 import { chartExamples } from '../dist/examples.js'
+import { styles } from '../dist/react/editor/styles.js'
 import { fixOf } from '../dist/react/editor/fixes.js'
 import { AnalysisFields, ChartEditor, ChartSeriesFields, ChartStyleFields, ChartTable, FigureFields, OpenChart, PublicationFields } from '../dist/react/ChartEditor.js'
 import { printPages } from '../dist/print.js'
@@ -45,6 +46,10 @@ test('no setting of the editor before its parts is missing', () => {
     const now = new Set(turns(charts[id]).flatMap((turn) => controls(editor(turn))))
     assert.deepEqual(names.filter((name) => !now.has(name)), [], id)
   }
+})
+
+test('no coloured bar runs down the left edge of a row or a note', () => {
+  assert.doesNotMatch(styles, /border-left:|inset \d+px 0/)
 })
 
 test('nothing folds out, and every control and part has a name', () => {
