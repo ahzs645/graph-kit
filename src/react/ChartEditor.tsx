@@ -1,18 +1,19 @@
-import { useMemo, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { hasExampleData } from '../examples.js'
 import { printPages, type FigurePage, type WritePdf } from '../print.js'
-import { rasterizeSvg } from '../report-browser.js'
 import type { CheckOptions } from '../report-check.js'
-import { sizedSvg, svgToPdf, type PdfFonts } from '../report-export.js'
-import {
-  analysisCsv, chartCsv, panelGrid, plainText, readFigure, renderChartSvg, svgDataUrl, type Figure,
-} from '../report.js'
+import type { PdfFonts } from '../report-export.js'
+import { panelGrid, plainText, readFigure, renderChartSvg, svgDataUrl, type Figure } from '../report.js'
 import { ChartPicker } from './ChartPicker.js'
-import { ChartTable } from './editor/ChartTable.js'
-import { FigureFields } from './editor/FigureFields.js'
-import { Button, Surface } from './editor/surface.js'
-import { Choice } from './fields.js'
-import { FigureCheck } from './FigureCheck.js'
+import { ExportFields } from './editor/ExportFields.js'
+import { useKeptFocus } from './editor/focus.js'
+import { useHistory } from './editor/history.js'
+import { figureParts } from './editor/parts.js'
+import { Settings, useSettings } from './editor/Settings.js'
+import { Button, Row, Surface } from './editor/surface.js'
+import { reason } from './editor/types.js'
+import { ProblemContext } from './fields.js'
+import { CheckList, useFigureCheck } from './FigureCheck.js'
 import type { NamedChart } from './GridFields.js'
 
 export { ChartSeriesFields } from './editor/ChartSeriesFields.js'
@@ -21,17 +22,32 @@ export { ChartTable } from './editor/ChartTable.js'
 export { OpenChart } from './editor/DataFields.js'
 export { AnalysisFields, FigureFields } from './editor/FigureFields.js'
 export { PublicationFields } from './editor/PublicationFields.js'
+export type { NamedChart } from './GridFields.js'
 
-function download(name: string, blob: Blob) {
-  const a = document.createElement('a')
-  a.href = URL.createObjectURL(blob)
-  a.download = name
-  a.click()
-  setTimeout(() => URL.revokeObjectURL(a.href), 1000)
+interface Drawing { spec: Figure; svg: string }
+/** The drawing of a figure, or why there is none. */
+function draw(chart: Figure, render: (chart: Figure) => string): Drawing | { error: string; empty?: number } {
+  const empty = chart.kind === 'grid' ? chart.panels.findIndex(({ figure: f }) => f.kind === 'xy' && !f.series.length) : -1
+  if (empty >= 0) return { empty, error: `Panel ${empty + 1} has no measurements yet. Paste them under Data, or remove the panel.` }
+  try {
+    const spec = readFigure(chart)
+    return { spec, svg: render(spec) }
+  } catch (err) {
+    return { error: reason(err) }
+  }
+}
+/** A number is wrong for a moment while it is typed, so an error waits until the typing rests. */
+function useSettled(error: string | undefined) {
+  const [settled, settle] = useState(error)
+  useEffect(() => {
+    const timer = setTimeout(() => settle(error), error ? 500 : 0)
+    return () => clearTimeout(timer)
+  }, [error])
+  return error && settled ? error : undefined
 }
 
-/** Host owns the modal and persistence. SVG, PNG and host insertions all use the preview's artwork. */
-export type { NamedChart } from './GridFields.js'
+/** The drawing with its settings beside it, or below it where there is little room. The host owns the frame around it and
+ * what is saved. Files, pictures and host insertions all use the preview's artwork. */
 export function ChartEditor({
   initial,
   render = renderChartSvg,
@@ -68,144 +84,119 @@ export function ChartEditor({
   onApply?: (chart: Figure, svg: string) => Promise<void> | void
   applyLabel?: string
 }) {
-  const [chart, setChart] = useState(initial)
+  const { value: chart, set, undo, redo, canUndo, canRedo } = useHistory(initial)
+  const settings = useSettings(initial)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
+  const [said, say] = useState('')
   const [dpi, setDpi] = useState(pngDpi)
-  const plot = useMemo(() => {
-    if (chart.kind === 'xy' && !chart.series.length) return { error: 'Paste measurements or open a chart file.' }
-    const empty = chart.kind === 'grid' ? chart.panels.findIndex(({ figure: f }) => f.kind === 'xy' && !f.series.length) : -1
-    if (empty >= 0) return { error: `Panel ${empty + 1} has no measurements yet. Paste them under Data and chart files, or remove the panel.` }
-    try {
-      const spec = readFigure(chart)
-      return { spec, svg: render(spec) }
-    } catch (err) {
-      return { error: String(err) }
-    }
-  }, [chart, render])
-  async function run(fn: () => Promise<void> | void) {
+  const start = chart.kind === 'xy' && !chart.series.length
+
+  const plot = useMemo(() => (start ? undefined : draw(chart, render)), [chart, render, start])
+  const now = plot && 'svg' in plot ? plot : undefined
+  // The last drawing stays in view while a setting is wrong.
+  const last = useRef<Drawing | undefined>(now)
+  useEffect(() => { last.current = now ?? (start ? undefined : last.current) }, [now, start])
+  const seen = now ?? (start ? undefined : last.current)
+  const fault = plot && 'error' in plot ? plot : undefined
+  const settled = useSettled(fault?.error)
+  // The message stands next to the control that was changed last while all was well.
+  const [culprit, blame] = useState('')
+  const problem = useMemo(() => (fault ? { id: culprit, message: settled, pending: !settled } : null), [fault, culprit, settled])
+  const drawn = !!now
+  const change = useCallback((next: Figure) => {
+    if (drawn) blame(document.activeElement?.id ?? '')
+    say('')
+    setError('')
+    set(next)
+  }, [drawn, set])
+  const step = (move: () => void, message = '') => {
+    move()
+    setError('')
+    say(message)
+  }
+
+  const view = useRef<HTMLDivElement>(null), keep = useKeptFocus(view, chart)
+  async function run(action: () => Promise<void> | void) {
+    const from = document.activeElement
     setBusy(true)
     setError('')
     try {
-      await fn()
+      await action()
     } catch (err) {
-      setError(String(err))
+      setError(reason(err))
     } finally {
       setBusy(false)
+      // A disabled button loses the keyboard. Give it back.
+      setTimeout(() => { if (document.activeElement === document.body && from instanceof HTMLElement && from.isConnected) from.focus({ preventScroll: true }) })
     }
   }
-  const { spec, svg } = plot
-  const printed = svg && /^<svg[^>]* data-width-mm="([\d.]+)" data-height-mm="([\d.]+)"/.exec(svg)
+
+  const check = useFigureCheck(seen?.spec, checkOptions)
+  const size = seen && /^<svg[^>]* data-width-mm="([\d.]+)" data-height-mm="([\d.]+)"/.exec(seen.svg)
+  const toData = (scope = 'whole') => settings.go({ scope, part: 'data', setting: 'paste' })
+  const choose = (figure: Figure) => {
+    change(figure)
+    settings.go({ scope: 'whole', part: figure.kind === 'grid' ? 'panels' : 'data' })
+  }
 
   return (
-    <Surface>
-      <fieldset disabled={busy} style={{ minWidth: 0, border: 0, padding: 0, margin: 0 }}>
-        {svg && (
-          <img
-            alt={
-              plainText(('description' in chart.options && chart.options.description) || chart.options.title || 'Chart preview')
-            }
-            src={svgDataUrl(svg)}
-          />
-        )}
-        {printed && (
-          <p>
-            Prints at {printed[1]} × {printed[2]} mm
-            {!writePdf && !pdfFonts && '. The PDF uses a standard font without embedding it, which some journals refuse.'}
-          </p>
-        )}
-        {chart.kind === 'xy' && !chart.series.length ? <ChartPicker choose={setChart} widthsMm={checkOptions?.widthsMm} /> : plot.error && <p role="status">{plot.error}</p>}
-        {spec && hasExampleData(spec) && <p role="status">This chart shows made-up data. Paste your own under Data and chart files.</p>}
-        {toolbar?.(chart, setChart)}
-        <div className="gk-row">
-          {spec && svg && (
-            <>
-              <Button
-                action={() =>
-                  run(async () =>
-                    download(
-                      fileName + '.pdf',
-                      writePdf
-                        ? await writePdf(pages(spec))
-                        : new Blob([(await svgToPdf(pages(spec).map((p) => p.svg), { fonts: typeof pdfFonts === 'function' ? await pdfFonts() : pdfFonts })) as BlobPart], { type: 'application/pdf' }),
-                    ),
-                  )
-                }
-              >
-                PDF
-              </Button>
-              {onApply && <Button action={() => run(() => onApply(spec, svg))}>{applyLabel}</Button>}
-              <Button
-                action={() =>
-                  download(
-                    fileName + '.graph-kit.json',
-                    new Blob([JSON.stringify({ renderer: 'graph-kit', source: spec }, null, 2)], {
-                      type: 'application/json',
-                    }),
-                  )
-                }
-              >
-                Chart JSON
-              </Button>
-              <Button action={() => download(fileName + '.svg', new Blob([sizedSvg(svg)], { type: 'image/svg+xml' }))}>
-                SVG
-              </Button>
-              <Button
-                action={() =>
-                  run(async () =>
-                    download(
-                      fileName + '.png',
-                      new Blob([new Uint8Array(await rasterizeSvg(svg, printed ? { dpi } : undefined))], { type: 'image/png' }),
-                    ),
-                  )
-                }
-              >
-                PNG
-              </Button>
-              <Button
-                action={() =>
-                  download(
-                    fileName + '.csv',
-                    new Blob(
-                      [
-                        '\ufeff' +
-                          (spec.kind === 'xy' || spec.kind === 'distribution' ? chartCsv(spec) : analysisCsv(spec)),
-                      ],
-                      { type: 'text/csv;charset=utf-8' },
-                    ),
-                  )
-                }
-              >
-                CSV
-              </Button>
-            </>
-          )}
-          <Button
-            action={() => {
-              setChart(initial)
-              setError('')
-            }}
-          >
-            Reset chart
-          </Button>
-        </div>
-        {printed && (
-          <div className="gk-row">
-            <Choice name="PNG resolution" value={String(dpi)} set={(v) => setDpi(Number(v))} choices={[...new Set([300, 600, 1000, pngDpi])].sort((a, b) => a - b).map((v) => [String(v), v + ' dpi'] as const)} />
+    <Surface root>
+      <fieldset disabled={busy}>
+        <ProblemContext.Provider value={problem}>
+          <div className={start ? 'gk-frame gk-start' : 'gk-frame'}>
+            <div className="gk-view" ref={view} onFocus={keep}>
+              {start && <ChartPicker choose={choose} widthsMm={checkOptions?.widthsMm} />}
+              {seen && (
+                <figure className="gk-picture">
+                  <img alt={plainText(('description' in seen.spec.options && seen.spec.options.description) || seen.spec.options.title || 'Chart preview')} src={svgDataUrl(seen.svg)} />
+                </figure>
+              )}
+              {seen && (
+                <div className="gk-facts">
+                  {size && <span>Prints at {size[1]} × {size[2]} mm</span>}
+                  <button type="button" className="gk-found" data-level={check.problems ? 'problem' : undefined} onClick={() => settings.go({ scope: settings.scope, part: 'check' })}>
+                    Figure check: {check.error ? 'not possible' : check.count || 'nothing found'}
+                  </button>
+                </div>
+              )}
+              <div role="status" hidden={!settled && !said}>
+                {settled ? (
+                  <div className="gk-notice gk-section">
+                    <p>{seen && !('empty' in fault!) ? 'The last change cannot be drawn, so this is the chart from before it. ' : ''}{settled}</p>
+                    {fault!.empty !== undefined && <Row><Button action={() => toData('panel' + fault!.empty)}>Go to the data of panel {fault!.empty + 1}</Button></Row>}
+                  </div>
+                ) : said && <p className="gk-notice">{said}</p>}
+              </div>
+              {now && hasExampleData(now.spec) && (
+                <div className="gk-notice gk-section">
+                  <p>This chart shows made-up data. Paste your own under Data{now.spec.kind === 'grid' ? ' of each panel' : ''}.</p>
+                </div>
+              )}
+              {toolbar && <div className="gk-host">{toolbar(chart, change)}</div>}
+              {(!start || canUndo || canRedo) && <div className="gk-row">
+                {onApply && !start && <Button kind="main" disabled={!now} action={() => now && run(() => onApply(now.spec, now.svg))}>{applyLabel}</Button>}
+                <Button disabled={!canUndo} action={() => step(undo)}>Undo</Button>
+                <Button disabled={!canRedo} action={() => step(redo)}>Redo</Button>
+                <Button kind="danger apart" disabled={chart === initial} help="Back to the chart as you opened it" action={() => step(() => set(initial), 'The chart is as it was when you opened it. Undo brings your changes back.')}>Reset chart</Button>
+              </div>}
+              {error && <p role="alert">{error}</p>}
+            </div>
+            <div className="gk-settings">
+              {start ? <div className="gk-stack">{figureParts({ figure: chart, change: choose, palette })[0].content}</div> : (
+                <Settings state={settings} figure={chart} change={change} palette={palette} charts={charts} readings={seen?.spec}
+                  wrap={chart.kind === 'grid' ? undefined : () => {
+                    change(panelGrid([chart], { columns: 2, ...(chart.publication?.preset ? {} : { publication: { preset: 'journal' } }) }))
+                    settings.go({ scope: 'whole', part: 'panels' })
+                  }}
+                  extra={[
+                    { id: 'check', name: 'Check', content: seen && <CheckList figure={seen.spec} check={check} go={settings.go} />, ...(check.found.length ? { count: { shown: String(check.found.length), means: check.count } } : {}) },
+                    { id: 'export', name: 'Export', content: <ExportFields figure={now?.spec} svg={now?.svg} printed={!!size} {...{ fileName, run, dpi, setDpi, pngDpi, pages, writePdf, pdfFonts }} /> },
+                  ]} />
+              )}
+            </div>
           </div>
-        )}
-        {error && <p role="alert">{error}</p>}
-        {spec && <FigureCheck figure={spec} options={checkOptions} />}
-        {chart.source && <p>Source · {chart.source}</p>}
-        <FigureFields figure={chart} change={setChart} palette={palette} charts={charts} open={initial.kind === 'xy' && !initial.series.length} />
-        {chart.kind !== 'grid' && (chart.kind !== 'xy' || !!chart.series.length) && (
-          <div className="gk-row">
-            <Button action={() => setChart(panelGrid([chart], { columns: 2, ...(chart.publication?.preset ? {} : { publication: { preset: 'journal' } }) }))}>
-              Put in a panel grid
-            </Button>
-          </div>
-        )}
-        {spec && <ChartTable chart={spec} />}
+        </ProblemContext.Provider>
       </fieldset>
     </Surface>
   )

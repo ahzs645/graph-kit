@@ -14,19 +14,15 @@ const atWidth = (figure: Figure, widthsMm: readonly number[] = []): Figure => {
 export function ChartPicker({ choose, widthsMm }: { choose: (figure: Figure) => void; widthsMm?: readonly number[] }) {
   const examples = useMemo(() => chartExamples().map((e) => ({ ...e, picture: svgDataUrl(renderChartSvg({ ...e.figure, publication: { ...e.figure.publication, widthMm: e.figure.kind === 'grid' ? 170 : 80 } })) })), [])
   return (
-    <section aria-label="What kind of chart?">
-      <p>
-        <strong>What kind of chart?</strong> Each starts with made-up data for you to replace. Or paste measurements below.
-      </p>
+    <section className="gk-section" aria-label="What kind of chart?">
+      <h3>What kind of chart?</h3>
+      <p className="gk-note">Each starts with made-up data for you to replace. Or paste measurements below.</p>
       <div className="gk-kinds">
         {examples.map((e) => (
           <button key={e.id} type="button" onClick={() => choose(atWidth(e.figure, widthsMm))}>
             <img alt="" src={e.picture} />
-            <span>
-              <strong>{e.name}</strong>
-              <br />
-              {e.help}
-            </span>
+            <strong>{e.name}</strong>
+            <span className="gk-note">{e.help}</span>
           </button>
         ))}
       </div>
