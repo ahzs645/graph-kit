@@ -336,7 +336,8 @@ function drawPage(svg: string, faces: Faces, alphas: Map<string, string>): Drawn
   throw new Error('GraphKit: the chart SVG is cut short or not from the chart renderer')
 }
 
-const encoder = new TextEncoder()
+// Made when needed, since some test environments have none.
+const encode = (text: string) => new TextEncoder().encode(text)
 async function deflate(bytes: Uint8Array): Promise<Uint8Array | undefined> {
   if (typeof CompressionStream === 'undefined') return undefined
   const stream = new Blob([bytes as BlobPart]).stream().pipeThrough(new CompressionStream('deflate'))
@@ -377,13 +378,13 @@ export async function svgToPdf(svg: string | readonly string[], options: PdfOpti
     // Lets a reader search and copy the text.
     const lines = codes.map((c) => `<${hex(c, 4)}> <${utf16(f.used.get(c)!)}>`), blocks: string[] = []
     for (let i = 0; i < lines.length; i += 100) blocks.push(`${Math.min(100, lines.length - i)} beginbfchar\n${lines.slice(i, i + 100).join('\n')}\nendbfchar`)
-    const text = await stream(encoder.encode(`/CIDInit /ProcSet findresource begin\n12 dict begin\nbegincmap\n/CIDSystemInfo << /Registry (Adobe) /Ordering (UCS) /Supplement 0 >> def\n/CMapName /Adobe-Identity-UCS def\n/CMapType 2 def\n1 begincodespacerange\n<0000> <ffff>\nendcodespacerange\n${blocks.join('\n')}\nendcmap\nCMapName currentdict /CMap defineresource pop\nend\nend`))
+    const text = await stream(encode(`/CIDInit /ProcSet findresource begin\n12 dict begin\nbegincmap\n/CIDSystemInfo << /Registry (Adobe) /Ordering (UCS) /Supplement 0 >> def\n/CMapName /Adobe-Identity-UCS def\n/CMapType 2 def\n1 begincodespacerange\n<0000> <ffff>\nendcodespacerange\n${blocks.join('\n')}\nendcmap\nCMapName currentdict /CMap defineresource pop\nend\nend`))
     refs.push(`/${f.key} ${add(`<< /Type /Font /Subtype /Type0 /BaseFont /${name} /Encoding /Identity-H /DescendantFonts [${child} 0 R] /ToUnicode ${text} 0 R >>`)} 0 R`)
   }
   objects[2] = [`<< /Font << ${refs.join(' ')} >> /ExtGState << ${[...alphas].map(([key, name]) => `/${name} << /ca ${key.split(' ')[0]} /CA ${key.split(' ')[1]} >>`).join(' ')} >> >>`]
   const kids: number[] = []
   for (const p of pages) {
-    const content = await stream(encoder.encode(p.content))
+    const content = await stream(encode(p.content))
     kids.push(add(`<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${all(p.width, p.height)}] /Resources 3 0 R /Contents ${content} 0 R >>`))
   }
   objects[1] = [`<< /Type /Pages /Count ${kids.length} /Kids [${kids.map((n) => n + ' 0 R').join(' ')}] >>`]
@@ -393,7 +394,7 @@ export async function svgToPdf(svg: string | readonly string[], options: PdfOpti
   const chunks: Uint8Array[] = []
   let length = 0
   const put = (part: Uint8Array | string) => {
-    const bytes = typeof part === 'string' ? encoder.encode(part) : part
+    const bytes = typeof part === 'string' ? encode(part) : part
     chunks.push(bytes)
     length += bytes.length
   }
