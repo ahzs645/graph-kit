@@ -3,7 +3,15 @@ import { useMemo } from 'react'
 import { chartExamples } from '../examples.js'
 import { renderChartSvg, svgDataUrl, type Figure } from '../report.js'
 
-export function ChartPicker({ choose }: { choose: (figure: Figure) => void }) {
+/** At the journal's nearest column width, so that the first check has nothing to say about it. */
+const atWidth = (figure: Figure, widthsMm: readonly number[] = []): Figure => {
+  const now = figure.publication?.widthMm
+  if (now === undefined || !widthsMm.length) return figure
+  const widthMm = widthsMm.reduce((a, b) => (Math.abs(b - now) < Math.abs(a - now) ? b : a))
+  return { ...figure, publication: { ...figure.publication, widthMm } }
+}
+
+export function ChartPicker({ choose, widthsMm }: { choose: (figure: Figure) => void; widthsMm?: readonly number[] }) {
   const examples = useMemo(() => chartExamples().map((e) => ({ ...e, picture: svgDataUrl(renderChartSvg({ ...e.figure, publication: { ...e.figure.publication, widthMm: e.figure.kind === 'grid' ? 170 : 80 } })) })), [])
   return (
     <section aria-label="What kind of chart?">
@@ -12,7 +20,7 @@ export function ChartPicker({ choose }: { choose: (figure: Figure) => void }) {
       </p>
       <div className="gk-kinds">
         {examples.map((e) => (
-          <button key={e.id} type="button" onClick={() => choose(e.figure)}>
+          <button key={e.id} type="button" onClick={() => choose(atWidth(e.figure, widthsMm))}>
             <img alt="" src={e.picture} />
             <span>
               <strong>{e.name}</strong>

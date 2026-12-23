@@ -931,7 +931,7 @@ export function ChartEditor({
             {!writePdf && !pdfFonts && '. The PDF uses a standard font without embedding it, which some journals refuse.'}
           </p>
         )}
-        {chart.kind === 'xy' && !chart.series.length ? <ChartPicker choose={setChart} /> : plot.error && <p role="status">{plot.error}</p>}
+        {chart.kind === 'xy' && !chart.series.length ? <ChartPicker choose={setChart} widthsMm={checkOptions?.widthsMm} /> : plot.error && <p role="status">{plot.error}</p>}
         {spec && hasExampleData(spec) && <p role="status">This chart shows made-up data. Paste your own under Data and chart files.</p>}
         {toolbar?.(chart, setChart)}
         <div className="gk-row">
