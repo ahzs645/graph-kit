@@ -28,6 +28,7 @@ The fit uses all four pairs. Three points appear inside the axes. Exclusions bel
 | `stats`, `regressionCI`, `regressionMethods` | Descriptive statistics, regression, uncertainty, estimators and fit styles |
 | `axes`, `scatter`, `plotOrientation`, `facets`, `stacked` | Domains, projections, transposition and panel geometry |
 | `distribution`, `ecdf`, `spectra`, `heatMatrix` | Bin membership, density scaling, empirical distributions, channel summaries and cell lookup |
+| `table-chart`, `table-chart-layout`, `table-figure`, `table-rows` | A table's rows grouped into bars or counted in bins, their layout, and the way to live plots and printed figures |
 | `format`, `fitLabel`, `timeTicks`, `theme` | Numbers, labels, measurement, time axes, paired display and print colours |
 | `react/Axes`, `react/CategoryAxis`, `react/RefLines` | Fitted ticks and labels, grid, agreement lines, bands and markers |
 | `react/ScatterMark`, `react/ScatterLayer`, `react/HitLayer` | Point shapes, focus and pin overlays, nearest-point lookup and pointer events |
@@ -262,6 +263,42 @@ pass ordered finite `x` coordinates and `fitValues` to focus on the sampled
 extent. Missing values break the line. `domain` expands to include observations.
 Theme the readout with `--gk-tooltip-bg` and `--gk-tooltip-fg`. For an independent
 geometry consumer, import `cartesianLayout` from `@ahzs645/graph-kit/cartesian`.
+
+### Bars and bins from a table
+
+`table-chart` groups the rows of a table by one field, or counts a numeric field in bins. The result
+can go to a live plot, to a printed figure or to your own drawing.
+
+```tsx
+import { chartData, shareOf, tableSeries } from '@ahzs645/graph-kit/table-chart'
+import { tableFigure } from '@ahzs645/graph-kit/table-figure'
+import { renderChartSvg } from '@ahzs645/graph-kit/report'
+
+const rows = [
+  { id: '1', values: { SPECIES: 'Pine', HA: 1.1 } },
+  { id: '2', values: { SPECIES: 'Spruce', HA: 2.5 } },
+  { id: '3', values: { SPECIES: 'Pine', HA: 2.2 } },
+]
+const chart = {
+  type: 'bar', category: 'SPECIES', aggregation: 'sum', fields: ['HA'],
+  bins: null, nulls: false, sort: 'x-asc', interval: null, minimum: null, maximum: null,
+} as const
+const data = chartData(chart, rows) // Pine 3.3 from rows 1 and 3, Spruce 2.5 from row 2
+
+<CartesianPlot label="Area" width={480} height={240} {...tableSeries(data, { names: { HA: 'Area (ha)' } })} />
+const svg = renderChartSvg(tableFigure(chart, data, { names: { HA: 'Area (ha)' }, title: 'Area by species' }))
+```
+
+- `aggregation` is `count`, `sum`, `mean`, `min` or `max`, or `none` for a bar for each row. With several
+  `fields` each category has a bar for each.
+- `type: 'histogram'` counts the first of `fields`. `bins: null` picks a number by Sturges' rule, 32 at most.
+  The last bin includes its upper edge.
+- Each group has the `ids` of its rows, so pressing a bar can select them. `shareOf` gives the part of a bar
+  that chosen rows make up, or `'some'` where a part has no meaning, as in a mean.
+- Nothing is dropped unseen. `uncategorised` counts rows without a category (`nulls: true` gives them a bar),
+  `empty` counts missing numbers, and `total` counts categories where there are more than `mostGroups` (100).
+- `tableFigure` prints at most 64 categories and says so when there are more.
+- `layoutOf` in `table-chart-layout` places bars, names, numbers and a legend in any size. The caller measures text.
 
 ### Linked timelines and XY plots
 
