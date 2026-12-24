@@ -62,3 +62,27 @@ test('rejects missing category positions, duplicate labels and runaway tick coun
   for(const patch of [{categories:['only']},{categories:['x','x']},{categories:['','B']},{view:'line'},{yStep:0},{yStep:0.0001}])
     assert.throws(() => readChart({...bars,options:{...bars.options,...patch}}))
 })
+
+test('automatic value axes end on round numbers, as on screen, and chosen limits stay', () => {
+  const wells = { kind:'xy', version:1, options:{ view:'bar', legend:'none', width:1000, height:470, grid:true, categories:['Other areas','Northern Montney'] },
+    series:[{ name:'Wells', points:[[0,7243],[1,-1]], colors:['#111111','#222222'] }] }
+  for (const horizontal of [false, true]) {
+    const svg = renderChartSvg({ ...wells, options:{ ...wells.options, horizontal } })
+    for (const label of ['2,000','8,000','-2,000']) assert.match(svg, new RegExp('>' + label + '<'))
+    assert.doesNotMatch(svg, /1448|7243/)
+    assert.match(svg, /fill="#111111".*fill="#222222"/)
+  }
+  assert.doesNotMatch(renderChartSvg({ ...wells, options:{ ...wells.options, yMin:-1, yMax:7300 } }), />8,000</)
+  assert.throws(() => readChart({ ...wells, series:[{ ...wells.series[0], colors:['url(x)'] }] }))
+})
+test('years on a horizontal axis have no separators and long categories wrap before they condense', () => {
+  const years = { kind:'xy', version:1, options:{ view:'scatter', legend:'none', width:700, height:360 }, series:[{ name:'A', points:[[1994,1],[2026,3]] }] }
+  assert.match(renderChartSvg(years), />2000<.*>2010<|>2000</)
+  const names = Array.from({ length: 10 }, (_, i) => 'Northern Montney ' + i)
+  const svg = renderChartSvg({ kind:'xy', version:1, options:{ view:'bar', legend:'none', width:900, height:360, categories:names }, series:[{ name:'A', points:names.map((_, i) => [i, i]) }] })
+  assert.equal(svg.match(/>Northern</g).length, 10)
+  assert.doesNotMatch(svg, /textLength/)
+  const thinned = renderChartSvg({ kind:'xy', version:1, options:{ view:'bar', legend:'none', width:900, height:360, categories:Array.from({ length:40 }, (_, i) => String(1980 + i)) }, series:[{ name:'A', points:[[0,1],[39,2]] }] })
+  assert.match(thinned, />1980<.*>1983</)
+  assert.doesNotMatch(thinned, />1981<|textLength/)
+})

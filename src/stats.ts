@@ -9,7 +9,7 @@
  * - correlate: `pearson`, `spearman` (both with a `minN`), `ranks`, `corrMatrix`, `correlationP`, `steiger`
  * - fit: `regression` (OLS + optional Deming and York, the crossplots' fit), `ols` (scipy linregress with
  *   standard errors), `deming`, `york`, `theilSen`, `originFit`, `multiOls`, `quadratic`
- * - test: `twoSample`, `normalCdf`, `incompleteBeta`
+ * - test: `twoSample`, `normalCdf`, `incompleteBeta`, `tQuantile`
  * - screen: `splitSweep`, `bestLowThreshold`, `splitScan`, `slidingWindow`, `influence`
  *
  * The research notebooks' numbers are the reference (node-tested against scipy / numpy in
@@ -590,6 +590,21 @@ function tCdf(t: number, df: number): number {
   const x = df / (df + t * t)
   const ib = incompleteBeta(x, df / 2, 0.5)
   return 1 - 0.5 * ib
+}
+
+/** The value of Student's t with a share `p` below it, by bisection on its distribution. */
+export function tQuantile(p: number, df: number): number {
+  if (!(p > 0 && p < 1) || !(df > 0)) return NaN
+  if (p === 0.5) return 0
+  if (p < 0.5) return -tQuantile(1 - p, df)
+  let lo = 0, hi = 1
+  while (tCdf(hi, df) < p && hi < 1e12) hi *= 2
+  for (let i = 0; i < 200 && hi - lo > 1e-13 * hi; i++) {
+    const middle = (lo + hi) / 2
+    if (tCdf(middle, df) < p) lo = middle
+    else hi = middle
+  }
+  return (lo + hi) / 2
 }
 
 /** Regularised incomplete beta I_x(a, b) by Lentz's continued fraction (Numerical Recipes betai / betacf). */

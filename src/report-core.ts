@@ -1,4 +1,5 @@
 /** Portable report charts. No DOM, React, font metrics or global renderer state. */
+import { isRich, lift, plainText, runsOf, scriptSize, spans, type Run } from './rich-text.js'
 export type Point = [number, number]
 export type PlotBox = { left: number; right: number; top: number; bottom: number }
 export interface SeriesStyle {
@@ -25,7 +26,7 @@ export interface FrameOptions {
 
 export const reportColors = ['#2a78d6', '#eb6834', '#1baf7a', '#eda100', '#e87ba4', '#008300', '#4a3aa7', '#e34948'] as const
 export const reportDashes = ['', '6 3', '2 3', '10 3 2 3', '6 3 2 3', '1 3'] as const
-export const reportLimits = { series: 32, points: 50000, text: 200 } as const
+export const reportLimits = { series: 32, points: 50000, text: 200, density: 200000 } as const
 const hex = /^#[a-f0-9]{6}$/i
 const pattern = /^[0-9. ]{0,40}$/
 export const number = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v) && Math.abs(v) <= 1e100
@@ -44,7 +45,7 @@ function size(value: unknown, min: number, max: number) {
   check(number(value) && Number.isInteger(value) && value >= min && value <= max, 'invalid size')
   return value
 }
-function color(value: unknown) {
+export function color(value: unknown) {
   check(typeof value === 'string' && hex.test(value), 'expected #rrggbb')
   return value
 }
@@ -72,6 +73,32 @@ export function frameOptions(raw: Record<string, unknown>): FrameOptions {
   return options
 }
 
+/** Round steps of 1, 2 or 5, as d3 picks them for a live axis. */
+function tickStep(lo: number, hi: number, count: number) {
+  const raw = (hi - lo) / Math.max(1, count)
+  const power = 10 ** Math.floor(Math.log10(raw))
+  const f = raw / power
+  return (f >= Math.sqrt(50) ? 10 : f >= Math.sqrt(10) ? 5 : f >= Math.SQRT2 ? 2 : 1) * power
+}
+const tidy = (n: number) => Number(n.toPrecision(12)) || 0
+
+/** Round values within a range. A range too narrow for its magnitude keeps equal parts. */
+export function niceTicks(lo: number, hi: number, count = 5): number[] {
+  const step = tickStep(lo, hi, count)
+  const first = Math.ceil(lo / step - 1e-9), last = Math.floor(hi / step + 1e-9)
+  const values = [...new Set(Array.from({ length: Math.min(100, Math.max(0, last - first + 1)) }, (_, i) => tidy((first + i) * step)))]
+  return values.length > 1 ? values : Array.from({ length: count + 1 }, (_, i) => lo + (hi - lo) * (i / count))
+}
+
+/** Extend a range to the round values on either side. */
+export function niceRange(lo: number, hi: number, count = 5): [number, number] {
+  const step = tickStep(lo, hi, count)
+  return [Math.min(lo, tidy(Math.floor(lo / step + 1e-9) * step)), Math.max(hi, tidy(Math.ceil(hi / step - 1e-9) * step))]
+}
+
+/** Thousands separators for a value axis. A horizontal axis may hold years, and keeps plain numbers. */
+export const grouped = (n: number) => String(n).replace(/^-?\d{4,}(?=\.|$)/, s => s.replace(/\B(?=(\d{3})+$)/g, ','))
+
 export function readStyle(s: Record<string, unknown>): SeriesStyle {
   const result: SeriesStyle = { name: label(s.name) }
   if (s.color !== undefined) result.color = color(s.color)
@@ -82,6 +109,26 @@ export function readStyle(s: Record<string, unknown>): SeriesStyle {
   if (s.dash !== undefined) {
     check(typeof s.dash === 'string' && pattern.test(s.dash), 'invalid dash pattern')
     result.dash = s.dash
+  }
+  return result
+}
+
+export const markerShapes = ['circle', 'square', 'triangle', 'diamond'] as const
+export type MarkerShape = (typeof markerShapes)[number]
+export interface MarkerStyle {
+  marker?: MarkerShape
+  /** Outlined, with a white middle. */
+  open?: boolean
+}
+export function readMarker(s: Record<string, unknown>): MarkerStyle {
+  const result: MarkerStyle = {}
+  if (s.marker !== undefined) {
+    check(markerShapes.includes(s.marker as MarkerShape), 'unknown marker shape')
+    result.marker = s.marker as MarkerShape
+  }
+  if (s.open !== undefined) {
+    check(typeof s.open === 'boolean', 'invalid open marker')
+    if (s.open) result.open = true
   }
   return result
 }
@@ -104,11 +151,9 @@ export function moveSeries<T extends SeriesStyle>(series: T[], from: number, to:
 export const px = (n: number) => String(Math.round(n * 10) / 10)
 export const escape = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')
 
-/** A line in pixel coordinates for a custom frame. Intersect each segment with the
+/** Path data for a line, cut at the edges of the box. Intersect each segment with the
  * two axis intervals so the exported image needs no SVG ids or clip references. */
-export function renderSeriesLine(points: Point[], box: PlotBox, stroke: string, dash = ''): string {
-  color(stroke)
-  check(pattern.test(dash), 'invalid dash pattern')
+export function clippedPath(points: readonly Point[], box: PlotBox, place = px): string {
   const commands: string[] = []
   let connected = false
   for (let i = 1; i < points.length; i++) {
@@ -125,11 +170,19 @@ export function renderSeriesLine(points: Point[], box: PlotBox, stroke: string, 
       }
     }
     if (end < start) { connected = false; continue }
-    if (!connected || start > 0) commands.push(`M${px(x + start * dx)} ${px(y + start * dy)}`)
-    commands.push(`L${px(x + end * dx)} ${px(y + end * dy)}`)
+    if (!connected || start > 0) commands.push(`M${place(x + start * dx)} ${place(y + start * dy)}`)
+    commands.push(`L${place(x + end * dx)} ${place(y + end * dy)}`)
     connected = end === 1
   }
-  return commands.length ? `<path d="${commands.join(' ')}" fill="none" stroke="${stroke}" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"${dash ? ` stroke-dasharray="${dash}"` : ''}/>` : ''
+  return commands.join(' ')
+}
+
+/** A line in pixel coordinates for a custom frame. */
+export function renderSeriesLine(points: Point[], box: PlotBox, stroke: string, dash = ''): string {
+  color(stroke)
+  check(pattern.test(dash), 'invalid dash pattern')
+  const d = clippedPath(points, box)
+  return d ? `<path d="${d}" fill="none" stroke="${stroke}" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"${dash ? ` stroke-dasharray="${dash}"` : ''}/>` : ''
 }
 
 /** Optional trusted host functions, never deserialized from chart JSON. */
@@ -138,16 +191,44 @@ export interface ReportFont {
   outline(value: string, size: number, x: number, y: number): string
 }
 
+/** Characters a label shows, without its markup, for estimates of its width. */
+export const shownLength = (value: string) => (isRich(value) ? plainText(value).length : value.length)
+/** A label as the content of an SVG text element. */
+export const labelBody = (value: string, size: number) => (isRich(value) ? spans(runsOf(value), size, escape) : escape(value))
+
+export function measureRuns(font: ReportFont, runs: readonly Run[], size: number): number {
+  return runs.reduce((sum, r) => {
+    const at = r.shift ? size * scriptSize : size
+    return sum + (r.text.trim() ? font.measure(r.text, at) : r.text.length * at * 0.28)
+  }, 0)
+}
+
 /** Fit and outline with the same font. The PNG fallback then needs no system fonts. */
 export function outlinedLabel(font: ReportFont, value: string, size: number, x: number, y: number,
-  fill: string, space = Infinity, rotate = false, anchor = 'middle'): string {
+  fill: string, space = Infinity, rotate = false, anchor = 'middle', runs?: readonly Run[]): string {
   if (!value.trim()) return ''
-  const width = font.measure(value, size)
+  const parts = runs ?? (isRich(value) ? runsOf(value) : undefined)
+  const width = parts ? measureRuns(font, parts, size) : font.measure(value, size)
   check(Number.isFinite(width) && width > 0 && space > 0, 'invalid label dimensions')
   const scale = Math.min(1, space / width)
-  const d = font.outline(value, size, anchor === 'end' ? -width : anchor === 'middle' ? -width / 2 : 0, 0)
-  check(d.trim(), 'font produced empty artwork')
+  const from = anchor === 'end' ? -width : anchor === 'middle' ? -width / 2 : 0
   const transform = 'translate(' + px(x) + ' ' + px(y) + ')' + (rotate ? ' rotate(-90)' : '') +
     (scale < 1 ? ' scale(' + scale + ' 1)' : '')
-  return '<path transform="' + transform + '" fill="' + color(fill) + '" aria-label="' + escape(value) + '" d="' + escape(d) + '"/>'
+  const outline = (text: string, at: number, left: number) => {
+    const d = font.outline(text, at, left, 0)
+    check(d.trim(), 'font produced empty artwork')
+    return escape(d)
+  }
+  if (!parts)
+    return '<path transform="' + transform + '" fill="' + color(fill) + '" aria-label="' + escape(value) + '" d="' + outline(value, size, from) + '"/>'
+  // One path for each run. The provider has one face, so italics are that face slanted.
+  let at = from
+  const paths = parts.map((r) => {
+    const own = r.shift ? size * scriptSize : size
+    const left = at
+    at += measureRuns(font, [r], size)
+    if (!r.text.trim()) return ''
+    return `<path transform="translate(${px(left)} ${px(lift(r) * size)})${r.italic ? ' skewX(-12)' : ''}" d="${outline(r.text, own, 0)}"/>`
+  })
+  return `<g transform="${transform}" fill="${color(fill)}" role="img" aria-label="${escape(plainText(value))}">${paths.join('')}</g>`
 }

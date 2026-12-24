@@ -1,11 +1,14 @@
 import { analysisPages } from './analysis-svg.js'
 import { isAnalysisKind } from './analysis.js'
-import { renderChartSvg, type Figure, type ReportFont } from './report.js'
+import { publicationArtwork, printed } from './publication-svg.js'
+import { readFigure, renderChartSvg, type Figure, type ReportFont } from './report.js'
 
 export interface FigurePage {
   svg: string
   width: number
   height: number
+  /** The width a figure has settings for. It prints at this size when the paper is large enough. */
+  widthMm?: number
 }
 export type WritePdf = (pages: readonly FigurePage[]) => Promise<Blob>
 
@@ -17,6 +20,10 @@ export function artwork(svg: string): FigurePage {
 }
 
 export function printPages(source: Figure, font?: ReportFont): FigurePage[] {
+  if (printed(source)) {
+    const { svg, width, height, widthMm } = publicationArtwork(readFigure(source), font)
+    return [source.publication ? { svg, width, height, widthMm } : { svg, width, height }]
+  }
   if (isAnalysisKind(source.kind))
     return analysisPages(source, font).map(({ svg, width, height }) => ({ svg, width, height }))
   return [artwork(renderChartSvg(source, font))]
@@ -38,7 +45,8 @@ export async function vectorPdf<T>(
     if (i) append(doc, landscape)
     const w = landscape ? 792 : 612,
       h = landscape ? 612 : 792
-    const k = Math.min((w - 56) / page.width, (h - 56) / page.height)
+    const printed = page.widthMm === undefined ? Infinity : (page.widthMm * 72) / 25.4 / page.width
+    const k = Math.min((w - 56) / page.width, (h - 56) / page.height, printed)
     const width = page.width * k,
       height = page.height * k
     await draw(doc, page.svg, { x: (w - width) / 2, y: (h - height) / 2, width, height })

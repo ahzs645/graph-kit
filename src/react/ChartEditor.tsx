@@ -1,520 +1,56 @@
-import { useMemo, useState, type ReactNode } from 'react'
-import { categorySheet, chartTable, openFigure, openXYChart, pasteMeasurements } from '../editor.js'
-import {
-  analysisCsv,
-  analysisRows,
-  readFigure,
-  type Figure,
-  type Panel,
-  chartCsv,
-  moveSeries,
-  renderChartSvg,
-  reportDashes,
-  seriesStyle,
-  svgDataUrl,
-  type XYChart,
-  type XYSeries,
-} from '../report.js'
-import { printPages, type WritePdf, type FigurePage } from '../print.js'
-import { rasterizeSvg } from '../report-browser.js'
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { hasExampleData } from '../examples.js'
+import { printPages, type FigurePage, type WritePdf } from '../print.js'
+import type { StyleStore } from '../chart-style.js'
+import type { CheckOptions } from '../report-check.js'
+import type { PdfFonts } from '../report-export.js'
+import { panelGrid, plainText, readFigure, renderChartSvg, svgDataUrl, type Figure } from '../report.js'
+import { ChartPicker } from './ChartPicker.js'
+import { ExportFields } from './editor/ExportFields.js'
+import { useKeptFocus } from './editor/focus.js'
+import { useHistory } from './editor/history.js'
+import { figureParts } from './editor/parts.js'
+import { Settings, useSettings } from './editor/Settings.js'
+import { StyleFields, useStyles } from './editor/StyleFields.js'
+import { Button, Row, Surface } from './editor/surface.js'
+import { reason } from './editor/types.js'
+import { ProblemContext } from './fields.js'
+import { CheckList, useFigureCheck } from './FigureCheck.js'
+import type { NamedChart } from './GridFields.js'
 
-type Editable = { chart: XYChart; onChange: (chart: XYChart) => void }
-const styles = `
-.gk-editor{font:inherit;font-size:14px;line-height:1.45;text-align:left;min-width:0;color:inherit}
-.gk-editor *{box-sizing:border-box}
-.gk-editor .gk-row{display:flex;flex-wrap:wrap;align-items:end;gap:.55rem;margin:.6rem 0}
-.gk-editor label{display:grid;flex:1 1 8rem;gap:.24rem;font-size:.88em;min-width:0}
-.gk-editor :is(input,select,textarea,button){color:inherit;background:transparent;font:inherit;border:1px solid currentColor;border-color:color-mix(in srgb,currentColor 32%,transparent);border-radius:.4rem;padding:.42rem .55rem;max-width:100%;min-width:0}
-.gk-editor :is(textarea,select,input:not([type=checkbox])){width:100%}
-.gk-editor :is(option,input[type=color]){color:CanvasText;background:Canvas}
-.gk-editor input[type=color]{padding:.15rem;height:2.35rem}
-.gk-editor button,.gk-editor summary{cursor:pointer;font-weight:600}
-.gk-editor button:disabled{opacity:.5;cursor:default}
-.gk-editor button:enabled:hover{background:color-mix(in srgb,currentColor 9%,transparent)}
-.gk-editor details{padding:.55rem 0;border-top:1px solid color-mix(in srgb,currentColor 18%,transparent)}
-.gk-editor img{display:block;width:100%;max-height:42vh;object-fit:contain;background:white}
-.gk-editor table{font-size:inherit;text-align:left;width:100%;border-collapse:collapse}
-.gk-editor th,.gk-editor td{padding:.25rem;border-bottom:1px solid color-mix(in srgb,currentColor 15%,transparent)}
-.gk-editor [role=alert]{border-left:.25rem solid #d58337;padding-left:.7rem}
-`
-function Surface({ children }: { children: ReactNode }) {
-  return (
-    <div className="gk-editor">
-      <style>{styles}</style>
-      {children}
-    </div>
-  )
-}
-function Button({ children, action, disabled }: { children: ReactNode; action: () => void; disabled?: boolean }) {
-  return (
-    <button type="button" disabled={disabled} onClick={action}>
-      {children}
-    </button>
-  )
-}
+export { ChartSeriesFields } from './editor/ChartSeriesFields.js'
+export { ChartStyleFields } from './editor/ChartStyleFields.js'
+export { ChartTable } from './editor/ChartTable.js'
+export { OpenChart } from './editor/DataFields.js'
+export { AnalysisFields, FigureFields } from './editor/FigureFields.js'
+export { StyleFields, useStyles } from './editor/StyleFields.js'
+export { PublicationFields } from './editor/PublicationFields.js'
+export type { NamedChart } from './GridFields.js'
 
-export function ChartTable({ chart }: { chart: Figure }) {
-  const [page, setPage] = useState(0)
-  const { headers, rows } = useMemo(() => {
-    if (chart.kind === 'xy' || chart.kind === 'distribution') return chartTable(chart)
-    const [columns, ...values] = analysisRows(chart)
-    return { headers: columns.map(String), rows: values }
-  }, [chart])
-  if (!rows.length) return null
-  const start = Math.min(page, Math.floor((rows.length - 1) / 50)) * 50
-  return (
-    <Surface>
-      <details>
-        <summary>Data table · {rows.length} readings</summary>
-        <div style={{ overflow: 'auto', maxHeight: '22rem' }}>
-          <table>
-            <caption>{chart.options.title || 'Visible series'} · original values</caption>
-            <thead>
-              <tr>
-                {headers.map((h, i) => (
-                  <th key={i} scope="col">
-                    {h}
-                  </th>
-                ))}
-              </tr>
-            </thead>
-            <tbody>
-              {rows.slice(start, start + 50).map((r, i) => (
-                <tr key={i}>
-                  {r.map((c, j) =>
-                    j === 0 ? (
-                      <th key={j} scope="row">
-                        {c}
-                      </th>
-                    ) : (
-                      <td key={j}>{c}</td>
-                    ),
-                  )}
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-        {rows.length > 50 && (
-          <div className="gk-row">
-            <Button disabled={!start} action={() => setPage(start / 50 - 1)}>
-              Previous
-            </Button>
-            <span aria-live="polite">
-              {start + 1}–{Math.min(start + 50, rows.length)} of {rows.length}
-            </span>
-            <Button disabled={start + 50 >= rows.length} action={() => setPage(start / 50 + 1)}>
-              Next
-            </Button>
-          </div>
-        )}
-      </details>
-    </Surface>
-  )
-}
-
-type Options = XYChart['options']
-export function ChartStyleFields({ chart, onChange }: Editable) {
-  const o = chart.options
-  function change(patch: Partial<Options>) {
-    const options = { ...o, ...patch }
-    for (const key of Object.keys(options) as (keyof Options)[]) if (options[key] === undefined) delete options[key]
-    onChange({ ...chart, options })
+interface Drawing { spec: Figure; svg: string }
+/** The drawing of a figure, or why there is none. */
+function draw(chart: Figure, render: (chart: Figure) => string): Drawing | { error: string; empty?: number } {
+  const empty = chart.kind === 'grid' ? chart.panels.findIndex(({ figure: f }) => f.kind === 'xy' && !f.series.length) : -1
+  if (empty >= 0) return { empty, error: `Panel ${empty + 1} has no measurements yet. Paste them under Data, or remove the panel.` }
+  try {
+    const spec = readFigure(chart)
+    return { spec, svg: render(spec) }
+  } catch (err) {
+    return { error: reason(err) }
   }
-  const numeric = (key: keyof Options, name: string, min?: number, max?: number) => (
-    <label>
-      {name}
-      <input
-        type="number"
-        step="any"
-        min={min}
-        max={max}
-        placeholder="Auto"
-        value={String(o[key] ?? '')}
-        onChange={(e) => change({ [key]: e.target.value ? Number(e.target.value) : undefined })}
-      />
-    </label>
-  )
-  const flag = (key: 'horizontal' | 'stacked' | 'dataLabels' | 'grid', name: string) => (
-    <label>
-      <span>
-        <input type="checkbox" checked={!!o[key]} onChange={(e) => change({ [key]: e.target.checked || undefined })} />{' '}
-        {name}
-      </span>
-    </label>
-  )
-  return (
-    <Surface>
-      <div className="gk-row">
-        <label>
-          View
-          <select
-            value={o.view}
-            disabled={!!o.categories}
-            onChange={(e) => {
-              const view = e.target.value as Options['view']
-              change({ view, horizontal: undefined, stacked: undefined, dataLabels: undefined, maxGap: undefined })
-            }}
-          >
-            <option value="line">Line</option>
-            <option value="scatter">Scatter</option>
-            <option value="bar">Bars</option>
-          </select>
-        </label>
-        <label>
-          Legend
-          <select value={o.legend} onChange={(e) => change({ legend: e.target.value as Options['legend'] })}>
-            <option value="bottom">Bottom</option>
-            <option value="right">Right</option>
-            <option value="none">None</option>
-          </select>
-        </label>
-        <label>
-          Values
-          <select
-            value={o.yFormat ?? 'number'}
-            onChange={(e) => change({ yFormat: e.target.value as Options['yFormat'] })}
-          >
-            <option value="number">Number</option>
-            <option value="percent">Percent (25 = 25%)</option>
-            <option value="currency">CAD</option>
-          </select>
-        </label>
-      </div>
-      <div className="gk-row">
-        {flag('grid', 'Grid')}
-        {o.view === 'bar' && (
-          <>
-            {flag('horizontal', 'Horizontal')}
-            {flag('stacked', 'Stacked')}
-            {flag('dataLabels', 'Data labels')}
-          </>
-        )}
-      </div>
-      <div className="gk-row">
-        {(['title', 'description'] as const).map((key, i) => (
-          <label key={key}>
-            {i ? 'Accessible description' : 'Title'}
-            <input
-              maxLength={200}
-              value={o[key] ?? ''}
-              onChange={(e) => change({ [key]: e.target.value || undefined })}
-            />
-          </label>
-        ))}
-      </div>
-      <div className="gk-row">
-        {(['xLabel', 'yLabel'] as const).map((key, i) => (
-          <label key={key}>
-            {i ? 'Y' : 'X'} axis title
-            <input
-              maxLength={200}
-              value={o[key] ?? ''}
-              onChange={(e) => change({ [key]: e.target.value || undefined })}
-            />
-          </label>
-        ))}
-      </div>
-      <details>
-        <summary>Axes, intervals and reference lines</summary>
-        {!o.categories && (
-          <div className="gk-row">
-            {numeric('xMin', 'X minimum')}
-            {numeric('xMax', 'X maximum')}
-            {!o.xTicks && numeric('xStep', 'X interval', 0)}
-          </div>
-        )}
-        <div className="gk-row">
-          {numeric('yMin', 'Y minimum')}
-          {numeric('yMax', 'Y maximum')}
-          {!o.yTicks && numeric('yStep', 'Y interval', 0)}
-        </div>
-        {o.view === 'line' && <div className="gk-row">{numeric('maxGap', 'Break line for X gaps above', 0)}</div>}
-        {(['xTicks', 'yTicks'] as const).map((key, i) => {
-          const entries = o[key] ?? []
-          if (i ? o.yStep : o.categories || o.xStep) return null
-          const axis = i ? 'Y' : 'X'
-          return (
-            <details key={key}>
-              <summary>{axis} tick labels</summary>
-              {entries.map((t, j) => (
-                <div className="gk-row" key={j}>
-                  <label>
-                    Position
-                    <input
-                      type="number"
-                      value={t.value}
-                      step="any"
-                      onChange={(e) =>
-                        change({
-                          [key]: entries.map((p, k) => (j === k ? { ...p, value: Number(e.target.value) } : p)),
-                        })
-                      }
-                    />
-                  </label>
-                  <label>
-                    Tick label
-                    <input
-                      value={t.label}
-                      maxLength={200}
-                      onChange={(e) =>
-                        change({ [key]: entries.map((p, k) => (j === k ? { ...p, label: e.target.value } : p)) })
-                      }
-                    />
-                  </label>
-                  <Button
-                    action={() => change({ [key]: entries.length > 1 ? entries.filter((_, k) => k !== j) : undefined })}
-                  >
-                    Remove tick
-                  </Button>
-                </div>
-              ))}
-              <Button
-                disabled={entries.length >= 101}
-                action={() => change({ [key]: [...entries, { value: (entries.at(-1)?.value ?? -1) + 1, label: '' }] })}
-              >
-                Add {axis} tick
-              </Button>
-            </details>
-          )
-        })}
-        {o.annotations?.map((a, i) => (
-          <div className="gk-row" key={i}>
-            <label>
-              Axis
-              <select
-                value={a.axis}
-                onChange={(e) =>
-                  change({
-                    annotations: o.annotations?.map((v, j) =>
-                      j === i ? { ...v, axis: e.target.value as 'x' | 'y' } : v,
-                    ),
-                  })
-                }
-              >
-                <option value="y">Y</option>
-                <option value="x">X</option>
-              </select>
-            </label>
-            <label>
-              Position
-              <input
-                type="number"
-                step="any"
-                value={a.value}
-                onChange={(e) =>
-                  change({
-                    annotations: o.annotations?.map((v, j) => (j === i ? { ...v, value: Number(e.target.value) } : v)),
-                  })
-                }
-              />
-            </label>
-            <label>
-              Annotation
-              <input
-                maxLength={200}
-                value={a.label}
-                onChange={(e) =>
-                  change({ annotations: o.annotations?.map((v, j) => (j === i ? { ...v, label: e.target.value } : v)) })
-                }
-              />
-            </label>
-            <Button action={() => change({ annotations: o.annotations?.filter((_, j) => j !== i) })}>
-              Remove line
-            </Button>
-          </div>
-        ))}
-        <Button
-          disabled={(o.annotations?.length ?? 0) >= 16}
-          action={() =>
-            change({ annotations: [...(o.annotations ?? []), { axis: 'y', value: 0, label: 'Reference' }] })
-          }
-        >
-          Add reference line
-        </Button>
-      </details>
-      <details>
-        <summary>Size and typography</summary>
-        <div className="gk-row">
-          <label>
-            Size preset
-            <select
-              value={o.width + 'x' + o.height}
-              onChange={(e) => {
-                const [width, height] = e.target.value.split('x').map(Number)
-                if (width && height) change({ width, height })
-              }}
-            >
-              <option value="">Custom</option>
-              {['900x480', '720x460', '600x380', '900x640', '640x640'].map((v) => (
-                <option key={v} value={v}>
-                  {v.replace('x', ' × ')}
-                </option>
-              ))}
-            </select>
-          </label>
-          {numeric('width', 'Width', 320, 2400)}
-          {numeric('height', 'Height', 200, 1800)}
-        </div>
-        <div className="gk-row">
-          {numeric('axisTitleSize', 'Axis title size', 9, 28)}
-          {numeric('tickLabelSize', 'Tick size', 9, 28)}
-          <label>
-            Axis colour
-            <input
-              type="color"
-              value={o.axisColor ?? '#000000'}
-              onChange={(e) => change({ axisColor: e.target.value })}
-            />
-          </label>
-          <Button action={() => change({ axisColor: undefined, axisTitleSize: undefined, tickLabelSize: undefined })}>
-            Use defaults
-          </Button>
-        </div>
-      </details>
-    </Surface>
-  )
+}
+/** A number is wrong for a moment while it is typed, so an error waits until the typing rests. */
+function useSettled(error: string | undefined) {
+  const [settled, settle] = useState(error)
+  useEffect(() => {
+    const timer = setTimeout(() => settle(error), error ? 500 : 0)
+    return () => clearTimeout(timer)
+  }, [error])
+  return error && settled ? error : undefined
 }
 
-export function ChartSeriesFields({ chart, onChange, palette }: Editable & { palette?: readonly string[] }) {
-  const set = (series: XYSeries[]) => onChange({ ...chart, series })
-  const style = (s: XYSeries, i: number) => seriesStyle({ ...s, color: s.color ?? palette?.[i % palette.length] }, i)
-  return (
-    <Surface>
-      {!chart.series.length && <p>Paste a series in Data to get started.</p>}
-      {chart.series.map((s, i) => {
-        const patch = (p: Partial<XYSeries>) => set(chart.series.map((v, j) => (j === i ? { ...v, ...p } : v)))
-        const move = (to: number) =>
-          set(
-            moveSeries(
-              chart.series.map((v, j) => ({ ...v, ...style(v, j) })),
-              i,
-              to,
-            ),
-          )
-        return (
-          <div className="gk-row" key={i}>
-            <label>
-              Series {i + 1}
-              <input maxLength={200} value={s.name} onChange={(e) => patch({ name: e.target.value })} />
-            </label>
-            <label>
-              Colour
-              <input type="color" value={style(s, i).color} onChange={(e) => patch({ color: e.target.value })} />
-            </label>
-            {chart.options.view === 'line' && (
-              <label>
-                Line style
-                <select value={style(s, i).dash} onChange={(e) => patch({ dash: e.target.value })}>
-                  {reportDashes.map((dash, j) => (
-                    <option key={dash} value={dash}>
-                      {['Solid', 'Dashed', 'Dotted', 'Long dash-dot', 'Dash-dot', 'Fine dots'][j]}
-                    </option>
-                  ))}
-                </select>
-              </label>
-            )}
-            <Button action={() => patch({ color: undefined, dash: undefined })}>Default</Button>
-            <Button action={() => patch({ hidden: s.hidden ? undefined : true })}>{s.hidden ? 'Show' : 'Hide'}</Button>
-            <Button disabled={i === 0} action={() => move(i - 1)}>
-              Move up
-            </Button>
-            <Button disabled={i === chart.series.length - 1} action={() => move(i + 1)}>
-              Move down
-            </Button>
-            <Button action={() => set(chart.series.filter((_, j) => j !== i))}>Remove</Button>
-          </div>
-        )
-      })}
-    </Surface>
-  )
-}
-
-export function OpenChart({ onChange, onFigure }: Pick<Editable, 'onChange'> & { onFigure?: (chart: Figure) => void }) {
-  const [error, setError] = useState('')
-  return (
-    <Surface>
-      <label>
-        Open chart JSON
-        <input
-          type="file"
-          accept=".json,application/json"
-          onChange={async (e) => {
-            const file = e.target.files?.[0]
-            e.target.value = ''
-            if (!file) return
-            try {
-              if (file.size > 5_000_000) throw Error('Choose a JSON file up to 5 MB.')
-              const raw = await file.text()
-              if (onFigure) onFigure(openFigure(raw))
-              else onChange(openXYChart(raw))
-              setError('')
-            } catch (err) {
-              setError(String(err))
-            }
-          }}
-        />
-      </label>
-      {error && <p role="alert">{error}</p>}
-    </Surface>
-  )
-}
-
-function Measurements({ chart, onChange, onFigure }: Editable & { onFigure: (chart: Figure) => void }) {
-  const [target, choose] = useState('sheet')
-  const [data, setData] = useState('')
-  const [error, setError] = useState('')
-  function apply() {
-    try {
-      onChange(target === 'sheet' ? categorySheet(chart, data) : pasteMeasurements(chart, data, Number(target)))
-      setData('')
-      setError('')
-    } catch (err) {
-      setError(String(err))
-    }
-  }
-  return (
-    <>
-      <OpenChart onChange={onChange} onFigure={onFigure} />
-      <div className="gk-row">
-        <label>
-          Paste from a spreadsheet
-          <select value={target} onChange={(e) => choose(e.target.value)}>
-            <option value="sheet">Replace with a category table</option>
-            {chart.series.map((s, i) => (
-              <option key={i} value={i}>
-                Replace {s.name}
-              </option>
-            ))}
-            <option value={chart.series.length}>Add an XY series</option>
-          </select>
-        </label>
-      </div>
-      <label>
-        {target === 'sheet'
-          ? 'Include headings, category names and numeric columns separated by tabs. Leave missing values blank.'
-          : chart.options.categories
-            ? 'Zero-based category index and value, without headings.'
-            : 'Two columns, X and Y, without headings.'}
-        <textarea rows={5} value={data} onChange={(e) => setData(e.target.value)} />
-      </label>
-      <Button disabled={!data.trim()} action={apply}>
-        Apply data
-      </Button>
-      {error && <p role="alert">{error}</p>}
-    </>
-  )
-}
-
-function download(name: string, blob: Blob) {
-  const a = document.createElement('a')
-  a.href = URL.createObjectURL(blob)
-  a.download = name
-  a.click()
-  setTimeout(() => URL.revokeObjectURL(a.href), 1000)
-}
-
-/** Host owns the modal and persistence. SVG, PNG and host insertions all use the preview's artwork. */
+/** The drawing with its settings beside it, or below it where there is little room. The host owns the frame around it and
+ * what is saved. Files, pictures and host insertions all use the preview's artwork. */
 export function ChartEditor({
   initial,
   render = renderChartSvg,
@@ -523,10 +59,31 @@ export function ChartEditor({
   onApply,
   applyLabel = 'Apply chart',
   writePdf,
+  pdfFonts,
+  checkOptions,
+  pngDpi = 600,
+  charts,
   pages = printPages,
+  toolbar,
+  styleStore,
 }: {
   initial: Figure
+  /** Keeps the reader's own styles and their colours by name. Without one the ready-made styles and style files remain.
+   * Give the same object each time. */
+  styleStore?: StyleStore
+  /** Host controls under the preview. They get the figure as edited so far. A change is previewed, checked and
+   * undone by Reset chart, as one made with the built-in fields. */
+  toolbar?: (figure: Figure, change: (next: Figure) => void) => ReactNode
+  /** Writes the PDF in place of GraphKit, for a host with its own pages. */
   writePdf?: WritePdf
+  /** TrueType fonts to embed in the PDF. Without them it names Helvetica, Times or Courier. */
+  pdfFonts?: PdfFonts | (() => Promise<PdfFonts>)
+  /** The journal's limits for the figure check. */
+  checkOptions?: CheckOptions
+  /** The resolution a PNG starts with. */
+  pngDpi?: number
+  /** Other charts of the document, which can become panels of a grid. */
+  charts?: readonly NamedChart[]
   pages?: (figure: Figure) => FigurePage[]
   render?: (chart: Figure) => string
   palette?: readonly string[]
@@ -534,341 +91,121 @@ export function ChartEditor({
   onApply?: (chart: Figure, svg: string) => Promise<void> | void
   applyLabel?: string
 }) {
-  const [chart, setChart] = useState(initial)
+  const { value: chart, set, undo, redo, canUndo, canRedo } = useHistory(initial)
+  const settings = useSettings(initial)
+  const styles = useStyles(styleStore)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
-  const plot = useMemo(() => {
-    if (chart.kind === 'xy' && !chart.series.length) return { error: 'Paste measurements or open a chart file.' }
-    try {
-      const spec = readFigure(chart)
-      return { spec, svg: render(spec) }
-    } catch (err) {
-      return { error: String(err) }
-    }
-  }, [chart, render])
-  async function run(fn: () => Promise<void> | void) {
+  const [said, say] = useState('')
+  const [dpi, setDpi] = useState(pngDpi)
+  const start = chart.kind === 'xy' && !chart.series.length
+
+  const plot = useMemo(() => (start ? undefined : draw(chart, render)), [chart, render, start])
+  const now = plot && 'svg' in plot ? plot : undefined
+  // The last drawing stays in view while a setting is wrong.
+  const last = useRef<Drawing | undefined>(now)
+  useEffect(() => { last.current = now ?? (start ? undefined : last.current) }, [now, start])
+  const seen = now ?? (start ? undefined : last.current)
+  const fault = plot && 'error' in plot ? plot : undefined
+  const settled = useSettled(fault?.error)
+  // The message stands next to the control that was changed last while all was well.
+  const [culprit, blame] = useState('')
+  const problem = useMemo(() => (fault ? { id: culprit, message: settled, pending: !settled } : null), [fault, culprit, settled])
+  const drawn = !!now
+  const change = useCallback((next: Figure) => {
+    if (drawn) blame(document.activeElement?.id ?? '')
+    say('')
+    setError('')
+    set(next)
+  }, [drawn, set])
+  const step = (move: () => void, message = '') => {
+    move()
+    setError('')
+    say(message)
+  }
+
+  const view = useRef<HTMLDivElement>(null), keep = useKeptFocus(view, chart)
+  async function run(action: () => Promise<void> | void) {
+    const from = document.activeElement
     setBusy(true)
     setError('')
     try {
-      await fn()
+      await action()
     } catch (err) {
-      setError(String(err))
+      setError(reason(err))
     } finally {
       setBusy(false)
+      // A disabled button loses the keyboard. Give it back.
+      setTimeout(() => { if (document.activeElement === document.body && from instanceof HTMLElement && from.isConnected) from.focus({ preventScroll: true }) })
     }
   }
-  const { spec, svg } = plot
+
+  const check = useFigureCheck(seen?.spec, checkOptions)
+  const size = seen && /^<svg[^>]* data-width-mm="([\d.]+)" data-height-mm="([\d.]+)"/.exec(seen.svg)
+  const toData = (scope = 'whole') => settings.go({ scope, part: 'data', setting: 'paste' })
+  const choose = (figure: Figure) => {
+    change(figure)
+    settings.go({ scope: 'whole', part: figure.kind === 'grid' ? 'panels' : 'data' })
+  }
 
   return (
-    <Surface>
-      <fieldset disabled={busy} style={{ minWidth: 0, border: 0, padding: 0, margin: 0 }}>
-        {svg && (
-          <img
-            alt={
-              ('description' in chart.options && chart.options.description) || chart.options.title || 'Chart preview'
-            }
-            src={svgDataUrl(svg)}
-          />
-        )}
-        {plot.error && <p role="status">{plot.error}</p>}
-        <div className="gk-row">
-          {spec && svg && (
-            <>
-              {writePdf && (
-                <Button action={() => run(async () => download(fileName + '.pdf', await writePdf(pages(spec))))}>
-                  PDF
-                </Button>
+    <Surface root>
+      <fieldset disabled={busy}>
+        <ProblemContext.Provider value={problem}>
+          <div className={start ? 'gk-frame gk-start' : 'gk-frame'}>
+            <div className="gk-view" ref={view} onFocus={keep}>
+              {start && <ChartPicker choose={choose} widthsMm={checkOptions?.widthsMm} />}
+              {seen && (
+                <figure className="gk-picture">
+                  <img alt={plainText(('description' in seen.spec.options && seen.spec.options.description) || seen.spec.options.title || 'Chart preview')} src={svgDataUrl(seen.svg)} />
+                </figure>
               )}
-              {onApply && <Button action={() => run(() => onApply(spec, svg))}>{applyLabel}</Button>}
-              <Button
-                action={() =>
-                  download(
-                    fileName + '.graph-kit.json',
-                    new Blob([JSON.stringify({ renderer: 'graph-kit', source: spec }, null, 2)], {
-                      type: 'application/json',
-                    }),
-                  )
-                }
-              >
-                Chart JSON
-              </Button>
-              <Button action={() => download(fileName + '.svg', new Blob([svg], { type: 'image/svg+xml' }))}>
-                SVG
-              </Button>
-              <Button
-                action={() =>
-                  run(async () =>
-                    download(
-                      fileName + '.png',
-                      new Blob([new Uint8Array(await rasterizeSvg(svg))], { type: 'image/png' }),
-                    ),
-                  )
-                }
-              >
-                PNG
-              </Button>
-              <Button
-                action={() =>
-                  download(
-                    fileName + '.csv',
-                    new Blob(
-                      [
-                        '\ufeff' +
-                          (spec.kind === 'xy' || spec.kind === 'distribution' ? chartCsv(spec) : analysisCsv(spec)),
-                      ],
-                      { type: 'text/csv;charset=utf-8' },
-                    ),
-                  )
-                }
-              >
-                CSV
-              </Button>
-            </>
-          )}
-          <Button
-            action={() => {
-              setChart(initial)
-              setError('')
-            }}
-          >
-            Reset chart
-          </Button>
-        </div>
-        {error && <p role="alert">{error}</p>}
-        {chart.source && <p>Source · {chart.source}</p>}
-        <details open={initial.kind === 'xy' && !initial.series.length}>
-          <summary>Data and chart files</summary>
-          {chart.kind === 'xy' ? (
-            <Measurements chart={chart} onChange={setChart} onFigure={setChart} />
-          ) : (
-            <OpenChart onChange={setChart} onFigure={setChart} />
-          )}
-        </details>
-        {chart.kind === 'xy' ? (
-          <>
-            <ChartStyleFields chart={chart} onChange={setChart} />
-            <details>
-              <summary>Series · {chart.series.length}</summary>
-              <ChartSeriesFields chart={chart} onChange={setChart} palette={palette} />
-            </details>
-          </>
-        ) : (
-          <AnalysisFields figure={chart} change={setChart} />
-        )}
-        {spec && <ChartTable chart={spec} />}
+              {seen && (
+                <div className="gk-facts">
+                  {size && <span>Prints at {size[1]} × {size[2]} mm</span>}
+                  <button type="button" className="gk-found" data-level={check.problems ? 'problem' : undefined} onClick={() => settings.go({ scope: settings.scope, part: 'check' })}>
+                    Figure check: {check.error ? 'not possible' : check.count || 'nothing found'}
+                  </button>
+                </div>
+              )}
+              <div role="status" hidden={!settled && !said}>
+                {settled ? (
+                  <div className="gk-notice gk-section">
+                    <p>{seen && !('empty' in fault!) ? 'The last change cannot be drawn, so this is the chart from before it. ' : ''}{settled}</p>
+                    {fault!.empty !== undefined && <Row><Button action={() => toData('panel' + fault!.empty)}>Go to the data of panel {fault!.empty + 1}</Button></Row>}
+                  </div>
+                ) : said && <p className="gk-notice">{said}</p>}
+              </div>
+              {now && hasExampleData(now.spec) && (
+                <div className="gk-notice gk-section">
+                  <p>This chart shows made-up data. Paste your own under Data{now.spec.kind === 'grid' ? ' of each panel' : ''}.</p>
+                </div>
+              )}
+              {toolbar && <div className="gk-host">{toolbar(chart, change)}</div>}
+              {(!start || canUndo || canRedo) && <div className="gk-row">
+                {onApply && !start && <Button kind="main" disabled={!now} action={() => now && run(() => onApply(now.spec, now.svg))}>{applyLabel}</Button>}
+                <Button disabled={!canUndo} action={() => step(undo)}>Undo</Button>
+                <Button disabled={!canRedo} action={() => step(redo)}>Redo</Button>
+                <Button kind="danger apart" disabled={chart === initial} help="Back to the chart as you opened it" action={() => step(() => set(initial), 'The chart is as it was when you opened it. Undo brings your changes back.')}>Reset chart</Button>
+              </div>}
+              {error && <p role="alert">{error}</p>}
+            </div>
+            <div className="gk-settings">
+              {start ? <div className="gk-stack">{figureParts({ figure: chart, change: choose, palette })[0].content}</div> : (
+                <Settings state={settings} figure={chart} change={change} palette={palette} charts={charts} readings={seen?.spec} looks={<StyleFields figure={chart} change={change} styles={styles} say={say} />}
+                  wrap={chart.kind === 'grid' ? undefined : () => {
+                    change(panelGrid([chart], { columns: 2, ...(chart.publication?.preset ? {} : { publication: { preset: 'journal' } }) }))
+                    settings.go({ scope: 'whole', part: 'panels' })
+                  }}
+                  extra={[
+                    { id: 'check', name: 'Check', content: seen && <CheckList figure={seen.spec} check={check} go={settings.go} />, ...(check.found.length ? { count: { shown: String(check.found.length), means: check.count } } : {}) },
+                    { id: 'export', name: 'Export', content: <ExportFields figure={now?.spec} svg={now?.svg} printed={!!size} {...{ fileName, run, dpi, setDpi, pngDpi, pages, writePdf, pdfFonts }} /> },
+                  ]} />
+              )}
+            </div>
+          </div>
+        </ProblemContext.Provider>
       </fieldset>
     </Surface>
-  )
-}
-
-/** Edit presentation separately from observations, ranges, counts and weights. */
-function AnalysisFields({ figure: f, change }: { figure: Exclude<Figure, XYChart>; change: (v: Figure) => void }) {
-  const input = (name: string, value: string | undefined, edit: (v: string) => void) => (
-    <label>
-      {name}
-      <input maxLength={200} value={value ?? ''} onChange={(e) => edit(e.currentTarget.value)} />
-    </label>
-  )
-  return (
-    <>
-      {input('Figure title', f.options.title, (title) => change({ ...f, options: { ...f.options, title } } as Figure))}
-      {f.kind !== 'distribution' &&
-        input('Accessible description', f.options.description, (description) =>
-          change({ ...f, options: { ...f.options, description } }),
-        )}
-      {'unit' in f && input('Units', f.unit, (unit) => change({ ...f, unit }))}
-      {f.kind === 'panels' && (
-        <>
-          {input('Horizontal axis', f.xLabel, (xLabel) => change({ ...f, xLabel }))}
-          <div className="gk-row">
-            {(['grid', 'verticalGrid', 'zeroBaseline', 'legend'] as const).map((key) => (
-              <label key={key}>
-                <span>
-                  <input
-                    type="checkbox"
-                    checked={f[key] ?? (key === 'grid' || key === 'legend')}
-                    onChange={(e) => change({ ...f, [key]: e.currentTarget.checked })}
-                  />
-                  {
-                    {
-                      grid: ' Grid',
-                      verticalGrid: ' Vertical grid',
-                      zeroBaseline: ' Include zero on automatic axes',
-                      legend: ' Series legend',
-                    }[key]
-                  }
-                </span>
-              </label>
-            ))}
-          </div>
-          {f.panels.map((p, i) => {
-            const patch = (value: Partial<Panel>) =>
-              change({ ...f, panels: f.panels.map((v, j) => (i === j ? { ...v, ...value } : v)) })
-            const guides = p.references ?? []
-            return (
-              <details key={i}>
-                <summary>
-                  Panel {i + 1} · {p.label}
-                </summary>
-                {input('Panel label', p.label, (label) => patch({ label }))}
-                {input('Panel units', p.unit, (unit) => patch({ unit }))}
-                {p.series.map((s, k) => {
-                  const update = (value: Partial<Panel['series'][number]>) =>
-                    patch({ series: p.series.map((z, l) => (k === l ? { ...z, ...value } : z)) })
-                  return (
-                    <div className="gk-row" key={k}>
-                      {input('Series name', s.name, (name) => update({ name }))}
-                      {p.series.length > 1 && (
-                        <label>
-                          <span>
-                            <input
-                              type="checkbox"
-                              aria-label={'Show ' + s.name}
-                              disabled={!s.hidden && !p.series.some((other, j) => j !== k && !other.hidden)}
-                              checked={!s.hidden}
-                              onChange={(e) => update({ hidden: !e.currentTarget.checked })}
-                            />{' '}
-                            Show in chart
-                          </span>
-                        </label>
-                      )}
-                      <label>
-                        Line colour
-                        <input
-                          type="color"
-                          value={s.color}
-                          onChange={(e) => update({ color: e.currentTarget.value })}
-                        />
-                      </label>
-                      <label>
-                        Marks
-                        <select
-                          value={s.marksOnly ? 'points' : s.dashed ? 'dashed' : 'line'}
-                          onChange={(e) =>
-                            update({
-                              marksOnly: e.currentTarget.value === 'points',
-                              dashed: e.currentTarget.value === 'dashed',
-                            })
-                          }
-                        >
-                          <option value="line">Line</option>
-                          <option value="dashed">Dashed line</option>
-                          <option value="points">Points</option>
-                        </select>
-                      </label>
-                      {s.band && input('Range label', s.band, (band) => update({ band }))}
-                    </div>
-                  )
-                })}
-                {guides.map((g, k) => {
-                  const update = (value: Partial<typeof g>) =>
-                    patch({ references: guides.map((v, j) => (j === k ? { ...v, ...value } : v)) })
-                  return (
-                    <div className="gk-row" key={k}>
-                      {input('Reference label', g.label, (label) => update({ label }))}
-                      <label>
-                        Reference value
-                        <input
-                          type="number"
-                          step="any"
-                          value={Number.isFinite(g.value) ? g.value : ''}
-                          onChange={(e) => update({ value: e.currentTarget.valueAsNumber })}
-                        />
-                      </label>
-                      <label>
-                        Reference colour
-                        <input
-                          type="color"
-                          value={g.color ?? '#b45309'}
-                          onChange={(e) => update({ color: e.currentTarget.value })}
-                        />
-                      </label>
-                      <label>
-                        <span>
-                          <input
-                            type="checkbox"
-                            checked={!!g.extendScale}
-                            onChange={(e) => update({ extendScale: e.currentTarget.checked })}
-                          />{' '}
-                          Extend auto scale
-                        </span>
-                      </label>
-                      <label>
-                        <span>
-                          <input
-                            type="checkbox"
-                            checked={g.dashed !== false}
-                            onChange={(e) => update({ dashed: e.currentTarget.checked })}
-                          />{' '}
-                          Dashed
-                        </span>
-                      </label>
-                      <Button action={() => patch({ references: guides.filter((_, j) => j !== k) })}>
-                        Remove reference
-                      </Button>
-                    </div>
-                  )
-                })}
-                <Button
-                  disabled={guides.length >= 16}
-                  action={() =>
-                    patch({
-                      references: [...guides, { label: 'Reference', value: p.domain?.[0] ?? 0, extendScale: true }],
-                    })
-                  }
-                >
-                  Add reference line
-                </Button>
-              </details>
-            )
-          })}
-        </>
-      )}
-      {f.kind === 'radar' &&
-        f.axes.map((a, i) => (
-          <div key={i}>
-            {input('Axis ' + (i + 1), a.label, (label) =>
-              change({ ...f, axes: f.axes.map((v, j) => (i === j ? { ...v, label } : v)) }),
-            )}
-          </div>
-        ))}
-      {f.kind === 'matrix' && (
-        <details>
-          <summary>Column labels</summary>
-          {f.columns.map((s, i) => (
-            <div key={i}>
-              {input('Column ' + (i + 1), s, (label) =>
-                change({ ...f, columns: f.columns.map((v, j) => (i === j ? label : v)) }),
-              )}
-            </div>
-          ))}
-        </details>
-      )}
-      {f.kind === 'box' && (
-        <details>
-          <summary>Group labels</summary>
-          {f.boxes.map((b, i) => (
-            <div key={i}>
-              {input('Group ' + (i + 1), b.label, (label) =>
-                change({ ...f, boxes: f.boxes.map((v, j) => (i === j ? { ...v, label } : v)) }),
-              )}
-            </div>
-          ))}
-        </details>
-      )}
-      {f.kind === 'histogram' && (
-        <label>
-          Bar colour
-          <input
-            type="color"
-            value={f.bins[0]?.color}
-            onChange={(e) => {
-              const color = e.currentTarget.value
-              change({ ...f, bins: f.bins.map((b) => ({ ...b, color })) })
-            }}
-          />
-        </label>
-      )}
-    </>
   )
 }

@@ -7,8 +7,11 @@ import {
   type XYSeries,
   reportLimits,
   pasteXYSeries,
+  publicationFor,
 } from './report.js'
 import { check, record } from './report-core.js'
+import { errorColumns } from './report-data.js'
+import { timeText } from './report-time.js'
 
 /** Named assets and raw files take the same allowlisted validation path. */
 export function openFigure(text: string) {
@@ -58,7 +61,8 @@ export function categorySheet(chart: XYChart, text: string): XYChart {
   })
   const options = { ...chart.options, view: 'bar' as const, xLabel: axis, categories }
   for (const key of ['maxGap', 'xTicks', 'xStep', 'xMin', 'xMax', 'annotations'] as const) delete options[key]
-  return readXYChart({ kind: 'xy', version: 1, options, series })
+  const publication = chart.publication && publicationFor('bar', chart.publication)
+  return readXYChart({ kind: 'xy', version: 1, options, series, publication })
 }
 
 /** Replacing measurements invalidates provenance. Clear any previous instrument attribution. */
@@ -72,16 +76,17 @@ export function chartTable(chart: ReportChart) {
   const rows: Array<(string | number)[]> = []
   const headers =
     chart.kind === 'xy'
-      ? ['Series', chart.options.xLabel || 'X', chart.options.yLabel || 'Y']
+      ? ['Series', chart.options.xLabel || 'X', chart.options.yLabel || 'Y', ...errorColumns(chart).headers]
       : ['Series', 'Lower edge', 'Upper edge', chart.options.yLabel || 'Value']
   if (chart.kind === 'xy') {
     for (const s of chart.series)
       if (!s.hidden)
-        s.points.forEach(([x, y]: Point) =>
+        s.points.forEach(([x, y]: Point, i) =>
           rows.push([
             s.name,
-            chart.options.categories?.[x] ?? chart.options.xTicks?.find((t) => t.value === x)?.label ?? x,
+            chart.options.categories?.[x] ?? chart.options.xTicks?.find((t) => t.value === x)?.label ?? (chart.options.xScale === 'time' ? timeText(x) : x),
             y,
+            ...errorColumns(chart).cells(s, i),
           ]),
         )
   } else {

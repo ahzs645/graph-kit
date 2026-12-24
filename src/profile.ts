@@ -7,6 +7,8 @@ export interface PlotArea {
   top: number
   bottom: number
   domain: Extent
+  /** X grows to the left. */
+  reverse?: boolean
 }
 
 /** The location and marker share the exact SVG coordinates of the panel renderer. */
@@ -19,6 +21,7 @@ export function profileCursor(samples: readonly number[], plot: PlotArea) {
     domain: [lo, hi],
     left,
     right,
+    reverse,
   } = plot
   check(hi > lo && right > left, 'invalid profile extent')
   function nearest(x: number) {
@@ -33,10 +36,12 @@ export function profileCursor(samples: readonly number[], plot: PlotArea) {
   }
   return {
     nearest,
-    at: (sx: number) => nearest(lo + ((sx - left) / (right - left)) * (hi - lo)),
-    position: (x: number) => left + ((x - lo) / (hi - lo)) * (right - left),
+    at: (sx: number) => nearest(reverse ? hi - ((sx - left) / (right - left)) * (hi - lo) : lo + ((sx - left) / (right - left)) * (hi - lo)),
+    position: (x: number) => left + ((reverse ? hi - x : x - lo) / (hi - lo)) * (right - left),
     move(index: number, key: string) {
       const last = samples.length - 1
+      // The arrows follow the page, whichever way the axis runs.
+      if (reverse && (key === 'ArrowLeft' || key === 'ArrowRight')) key = key === 'ArrowLeft' ? 'ArrowRight' : 'ArrowLeft'
       switch (key) {
         case 'Home':
           return 0

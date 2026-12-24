@@ -30,6 +30,8 @@ export interface ChartAxis {
   label?: string
   format?: (value: number) => string
   ticks?: readonly number[]
+  /** Ink for this axis alone, such as the colour of the one series it measures. */
+  color?: string
 }
 export interface XYChartProps {
   height: number
@@ -57,6 +59,15 @@ export interface ChartReference {
    */
   extendScale?: boolean
 }
+/** A vertical line at one X, such as the current time in a forecast. */
+export interface ChartMarker {
+  id: string
+  x: number
+  label?: string
+  color?: string
+  /** Dashed by default; `false` draws a solid line. */
+  dashed?: boolean
+}
 /**
  * A horizontal band behind the plot for a published class (an index category, a management level).
  * `from` and `to` are data values; an open end runs to the edge of the plot.
@@ -78,9 +89,19 @@ export interface AxisStyle {
 export interface SeriesStyle extends ChartSeries {
   axis?: 'left' | 'right'
   kind?: 'line' | 'bar'
-  colorFor?: (value: number) => string
+  /** The row tells, for example, a forecast from an observation. */
+  colorFor?: (value: number, row: TimelineRow) => string
   strokeWidth?: number
+  /** Fade a line that is context for another. */
+  opacity?: number
+  /** Samples alone, for directions and other readings where a joining line means nothing. */
+  pointsOnly?: boolean
   gradient?: boolean
-  curve?: 'linear' | 'monotone'
+  /** `step` holds each reading until the next one. */
+  curve?: 'linear' | 'monotone' | 'step'
+  /** Join samples across rows that belong to other series, when each has its own timestamps. */
+  sparse?: boolean
+  /** Mark the latest sample. */
+  endPoint?: boolean
   radius?: number
 }
